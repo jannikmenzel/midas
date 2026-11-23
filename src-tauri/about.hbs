@@ -1,0 +1,27 @@
+THIRD-PARTY NOTICES
+
+Midas is licensed under the GNU Affero General Public License v3.0 (see LICENSE).
+Source code: https://github.com/jannikmenzel/midas
+
+Midas includes the following third-party software and fonts. Identical license texts are printed once,
+followed by the components they apply to.
+
+Fonts
+-----
+Hedvig Letters Serif and JetBrains Mono are distributed through the @fontsource npm packages listed below,
+together with their SIL Open Font License 1.1.
+
+Rust crates
+-----------
+{{#each licenses}}
+====================================================================================================
+{{{name}}} ({{id}}) applies to:
+{{#each used_by}}
+  - {{crate.name}} {{crate.version}}{{#if crate.repository}} - {{crate.repository}}{{/if}}
+{{/each}}
+----------------------------------------------------------------------------------------------------
+{{{text}}}
+
+{{/each}}
+npm packages
+------------
