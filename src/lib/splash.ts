@@ -2,14 +2,10 @@ const MIN_VISIBLE_MS = 900;
 
 let gone: Promise<void> | null = null;
 
-export function dismissSplash(immediate = false): Promise<void> {
+export function dismissSplash(): Promise<void> {
   if (gone) return gone;
   const el = document.getElementById("splash");
   if (!el) return (gone = Promise.resolve());
-  if (immediate) {
-    el.remove();
-    return (gone = Promise.resolve());
-  }
   gone = new Promise((resolve) => {
     const remove = () => {
       el.remove();

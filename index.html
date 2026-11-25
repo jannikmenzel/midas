@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Midas</title>
     <script src="/theme-init.js"></script>
     <link rel="preload" href="/fonts/hedvig-letters-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -29,10 +29,10 @@
         inset: 0;
         z-index: 1000;
         display: flex;
-        flex-direction: column;
+        flex-direction: row;
         align-items: center;
         justify-content: center;
-        gap: 18px;
+        gap: 4px;
         background: url(/sky-light.webp) top / 100% min(62vh, 560px) no-repeat, var(--splash-bg);
         color: var(--splash-fg);
         cursor: default;
@@ -56,8 +56,8 @@
         background-image: url(/sky-dark.webp);
       }
       #splash svg {
-        width: 42px;
-        height: 42px;
+        width: 64px;
+        height: 64px;
         overflow: visible;
       }
       #splash .coin {
@@ -66,7 +66,7 @@
       #splash .wordmark {
         margin: 0;
         font-family: "Hedvig Letters Serif", "New York", Georgia, serif;
-        font-size: 46px;
+        font-size: 58px;
         font-weight: 400;
         line-height: 1;
         letter-spacing: -0.02em;
