@@ -88,7 +88,7 @@ jobs:
           node -e '
             const [dir] = process.argv.slice(1)
             const notices = require("path").join(dir, "THIRD_PARTY_NOTICES.txt")
-            const config = { bundle: { resources: { [notices]: "THIRD_PARTY_NOTICES.txt" } } }
+            const config = { bundle: { createUpdaterArtifacts: true, resources: { [notices]: "THIRD_PARTY_NOTICES.txt" } } }
             require("fs").writeFileSync(require("path").join(dir, "notices.conf.json"), JSON.stringify(config))
           ' "$RUNNER_TEMP"
 
@@ -96,7 +96,92 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           releaseBody: ${{ needs.create-release.outputs.notes }}
           args: --target ${{ matrix.target }} --config ${{ runner.temp }}/notices.conf.json
+
+  android:
+    name: Build (Android)
+    needs: create-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+          add-to-path: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: aarch64-linux-android
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Generate third-party notices
+        run: |
+          scripts/third_party_notices.sh "$RUNNER_TEMP/THIRD_PARTY_NOTICES.txt"
+          node -e '
+            const [dir] = process.argv.slice(1)
+            const notices = require("path").join(dir, "THIRD_PARTY_NOTICES.txt")
+            const config = { bundle: { resources: { [notices]: "THIRD_PARTY_NOTICES.txt" } } }
+            require("fs").writeFileSync(require("path").join(dir, "notices.conf.json"), JSON.stringify(config))
+          ' "$RUNNER_TEMP"
+
+      - name: Set up signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/midas-release.jks"
+          printf 'storeFile=%s\nkeyAlias=midas\npassword=%s\n' "$RUNNER_TEMP/midas-release.jks" "$ANDROID_KEY_PASSWORD" > src-tauri/gen/android/keystore.properties
+
+      - name: Build APK
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: npm run tauri android build -- --apk --target aarch64 --config "$RUNNER_TEMP/notices.conf.json"
+
+      - name: Upload APK
+        uses: actions/github-script@v8
+        env:
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        with:
+          script: |
+            const fs = require('fs')
+            const { version } = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'))
+            const file = 'src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk'
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: Number(process.env.RELEASE_ID),
+              name: `Midas_${version}_android_aarch64.apk`,
+              data: fs.readFileSync(file),
+              headers: { 'content-type': 'application/vnd.android.package-archive', 'content-length': fs.statSync(file).size },
+            })
