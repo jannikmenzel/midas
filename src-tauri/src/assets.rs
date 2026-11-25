@@ -400,7 +400,7 @@ fn pair_of(conn: &Connection, id: &str) -> AppResult<Option<(String, String)>> {
         .optional()?)
 }
 
-fn check_position(conn: &Connection, account: &str, security: &str) -> AppResult<()> {
+pub(crate) fn check_position(conn: &Connection, account: &str, security: &str) -> AppResult<()> {
     let mut pos = Position::default();
     for t in load_trades(conn)?
         .iter()

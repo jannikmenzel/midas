@@ -32,6 +32,7 @@ pub struct Transaction {
     pub transfer_account_name: Option<String>,
     pub status: String,
     pub source: String,
+    pub learned: usize,
 }
 
 const SELECT: &str = "SELECT t.id, t.account_id, a.name, a.color, t.date, t.value_date, t.amount_cents, t.currency, t.counterparty,
@@ -70,6 +71,7 @@ fn row(r: &Row) -> rusqlite::Result<Transaction> {
         transfer_account_name: r.get(21)?,
         status: r.get(22)?,
         source: r.get(23)?,
+        learned: 0,
     })
 }
 
@@ -272,6 +274,12 @@ pub fn save_transaction(conn: &Connection, input: TransactionInput) -> AppResult
         Some((previous, was_locked)) if *previous == category => *was_locked,
         _ => category.is_some(),
     };
+    let taught = locked
+        && category.is_some()
+        && transfer_account.is_none()
+        && stored
+            .as_ref()
+            .is_none_or(|(previous, _)| *previous != category);
     let contract = clean(input.contract_id);
     let (counterparty, iban, purpose, note) = (
         clean(input.counterparty),
@@ -310,8 +318,16 @@ pub fn save_transaction(conn: &Connection, input: TransactionInput) -> AppResult
     if transfer_account.is_none() && stored.is_none() {
         crate::rules::apply_to(&tx, std::slice::from_ref(&id))?;
     }
+    let learned = if taught {
+        crate::rules::learn(&tx, counterparty.as_deref(), input.amount_cents)?
+    } else {
+        0
+    };
     tx.commit()?;
-    get_transaction(conn, id)
+    Ok(Transaction {
+        learned,
+        ..get_transaction(conn, id)?
+    })
 }
 
 fn sync_peer(conn: &Connection, id: &str, transfer_account: Option<&str>) -> AppResult<()> {
@@ -394,12 +410,20 @@ pub fn bulk_edit(conn: &Connection, edit: BulkEdit) -> AppResult<usize> {
     let tx = conn.unchecked_transaction()?;
     let category = clean(edit.category_id);
     let contract = clean(edit.contract_id);
+    let mut taught = Vec::new();
     for id in &edit.ids {
         if edit.set_category {
             tx.execute(
                 "UPDATE transactions SET category_id = ?2, category_locked = ?3, updated_at = ?4 WHERE id = ?1",
                 params![id, category, category.is_some(), now_ts()],
             )?;
+            if category.is_some() {
+                taught.push(tx.query_row(
+                    "SELECT counterparty, amount_cents FROM transactions WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)?)),
+                )?);
+            }
         }
         if edit.set_contract {
             tx.execute(
@@ -407,6 +431,9 @@ pub fn bulk_edit(conn: &Connection, edit: BulkEdit) -> AppResult<usize> {
                 params![id, contract, now_ts()],
             )?;
         }
+    }
+    for (counterparty, amount) in taught {
+        crate::rules::learn(&tx, counterparty.as_deref(), amount)?;
     }
     tx.commit()?;
     Ok(edit.ids.len())

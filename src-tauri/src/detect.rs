@@ -4,6 +4,7 @@ use chrono::{Duration, NaiveDate};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use crate::contracts::{save_contract, ContractInput};
 use crate::error::AppResult;
 use crate::schedule::Frequency;
 use crate::settings;
@@ -24,6 +25,7 @@ pub struct Suggestion {
     pub category_id: Option<String>,
     pub account_id: String,
     pub count: usize,
+    pub confident: bool,
 }
 
 struct Hit {
@@ -108,6 +110,7 @@ fn analyze(key: String, hits: &[Hit], now: NaiveDate) -> Option<Suggestion> {
         category_id: most_common(steady.iter().filter_map(|h| h.category.as_deref())),
         account_id: last.account.clone(),
         count: steady.len(),
+        confident: steady.len() >= 4 && fitting == gaps.len(),
     })
 }
 
@@ -180,10 +183,52 @@ pub fn contract_suggestions(conn: &Connection) -> AppResult<Vec<Suggestion>> {
     suggestions_at(conn, today())
 }
 
+pub fn adopt_at(conn: &Connection, now: NaiveDate) -> AppResult<usize> {
+    let mut n = 0;
+    for s in suggestions_at(conn, now)?
+        .into_iter()
+        .filter(|s| s.confident)
+    {
+        let name = crate::catalog::lookup(&s.counterparty, "", |_| true)
+            .map_or(s.name, |hit| hit.name.to_string());
+        save_contract(
+            conn,
+            ContractInput {
+                id: None,
+                name,
+                category_id: s.category_id,
+                account_id: Some(s.account_id),
+                amount_cents: s.amount_cents,
+                frequency: s.frequency,
+                interval_days: None,
+                first_due: s.next_due,
+                start_date: None,
+                min_term_months: None,
+                renewal_months: None,
+                notice_value: None,
+                notice_unit: None,
+                status: "active".into(),
+                end_date: None,
+                contract_number: None,
+                customer_number: None,
+                match_counterparty: Some(s.counterparty),
+                note: None,
+            },
+        )?;
+        dismiss_suggestion(conn, s.key)?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+pub fn adopt(conn: &Connection) -> AppResult<usize> {
+    adopt_at(conn, today())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::contracts::save_contract;
+    use crate::contracts::list_contracts;
     use crate::contracts::tests::input as contract;
     use crate::db::open_in_memory;
     use crate::transactions::save_transaction;
@@ -233,6 +278,27 @@ mod tests {
         assert_eq!(spotify.amount_cents, -1399);
         assert_eq!(spotify.next_due, "2026-12-03");
         assert_eq!(spotify.count, 5);
+    }
+
+    #[test]
+    fn confident_patterns_become_contracts_once() {
+        let conn = open_in_memory();
+        seed(&conn);
+        save_transaction(
+            &conn,
+            input("giro", "2026-11-10", -4999, "Fitnessstudio Nord"),
+        )
+        .unwrap();
+        assert_eq!(adopt_at(&conn, d("2026-11-24")).unwrap(), 2);
+        let contracts = list_contracts(&conn).unwrap();
+        let mut names: Vec<&str> = contracts.iter().map(|c| c.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, vec!["HUK-Coburg", "Spotify"]);
+        let spotify = contracts.iter().find(|c| c.name == "Spotify").unwrap();
+        assert_eq!(spotify.category_id.as_deref(), Some("streaming"));
+        assert!(suggestions_at(&conn, d("2026-11-24")).unwrap().is_empty());
+        crate::contracts::delete_contract(&conn, spotify.id.clone()).unwrap();
+        assert_eq!(adopt_at(&conn, d("2026-11-24")).unwrap(), 0);
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { centsToInput, parseMoney, todayIso } from "../lib/format";
 import { t } from "../lib/i18n";
 import { categoryOptions } from "../lib/labels";
 import { dataChanged } from "../lib/nav";
-import { Button, Checkbox, cx, DateInput, Field, Input, PickSelect, Sheet, Textarea, useToast } from "./ui";
+import { Button, cx, DateInput, Field, Input, PickSelect, Sheet, Textarea, useToast } from "./ui";
 import { DeleteButton } from "./DeleteButton";
 
 type Kind = "expense" | "income" | "transfer";
@@ -81,14 +81,12 @@ export function TransactionSheet({
   const [form, setForm] = useState<Form>(blank(""));
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [names, setNames] = useState<string[]>([]);
-  const [remember, setRemember] = useState(false);
   const [saving, setSaving] = useState(false);
   const open = target !== null;
   const usable = accounts.filter((a) => !a.archived);
 
   useEffect(() => {
     if (!target) return;
-    setRemember(false);
     api.listContracts().then(setContracts).catch(() => setContracts([]));
     api.counterparties().then(setNames).catch(() => setNames([]));
     if ("new" in target) {
@@ -135,28 +133,16 @@ export function TransactionSheet({
         status: form.pending ? "pending" : "booked",
         transfer_account_id: form.kind === "transfer" ? form.transfer_account_id : null,
       });
-      if (remember && form.counterparty.trim() && form.category_id) {
-        await api
-          .saveRule({
-          name: form.counterparty.trim(),
-          enabled: true,
-          match_counterparty: form.counterparty.trim(),
-          match_purpose: null,
-          match_iban: null,
-          match_account_id: null,
-          direction: signed < 0 ? "out" : "in",
-          min_cents: null,
-          max_cents: null,
-          set_category_id: form.category_id || null,
-          set_contract_id: null,
-        })
-          .catch((e) => toast.error(errorMessage(e)));
-      }
-      toast.success(base ? t("Transaction saved") : t("Transaction added"));
+      toast.success(
+        saved.learned > 0
+          ? t("Saved. {n} more from {name} sorted the same way", { n: saved.learned, name: saved.counterparty ?? "" })
+          : base
+            ? t("Transaction saved")
+            : t("Transaction added"),
+      );
       dataChanged();
       if (!base && !saved.transfer_peer_id) {
         setForm((f) => ({ ...blank(f.account_id), date: f.date }));
-        setRemember(false);
         return;
       }
       onClose();
@@ -252,12 +238,6 @@ export function TransactionSheet({
               options={[{ value: "", label: t("None") }, ...contracts.map((c) => ({ value: c.id, label: c.name, description: c.match_counterparty }))]}
             />
           </Field>
-        )}
-        {form.kind !== "transfer" && form.counterparty.trim() && form.category_id && (
-          <label className="flex items-center gap-2 text-body">
-            <Checkbox checked={remember} onChange={setRemember} />
-            {t("Do the same for future transactions from {name}", { name: form.counterparty.trim() })}
-          </label>
         )}
       </div>
     </Sheet>

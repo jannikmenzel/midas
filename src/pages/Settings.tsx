@@ -6,10 +6,11 @@ import { useQuery } from "../lib/hooks";
 import { queries, type Query } from "../lib/queries";
 import { LANGUAGES, lang, t } from "../lib/i18n";
 import { ACCOUNT_KINDS, categoryName, categoryOptions, COLORS } from "../lib/labels";
-import { dataChanged, useApp, useDataChanged, type Theme } from "../lib/nav";
+import { dataChanged, notifyUpdateChecked, useApp, useDataChanged, type Theme } from "../lib/nav";
 import { AccountSheet, ColorPicker, type AccountTarget } from "../components/AccountSheet";
 import { DeleteButton } from "../components/DeleteButton";
 import { RowChevron } from "../components/RowChevron";
+import { UpdateNotes, useUpdate } from "../components/Update";
 import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
 
 type Tab = "general" | "accounts" | "categories" | "rules";
@@ -62,8 +63,46 @@ function General() {
               label={t("Fetch prices from Yahoo Finance")}
             />
           </Section>
+          <Section title={t("Updates")}>
+            <Updates checkUpdates={settings.check_updates} onCheckUpdates={(v) => update({ check_updates: v })} />
+          </Section>
         </div>
       </Card>
+    </div>
+  );
+}
+
+function Updates({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; onCheckUpdates: (v: boolean) => void }) {
+  const toast = useToast();
+  const state = useUpdate();
+  const [checking, setChecking] = useState(false);
+  const check = async () => {
+    setChecking(true);
+    try {
+      const release = await api.checkUpdate();
+      notifyUpdateChecked(release);
+      if (!release) toast.success(t("Midas is up to date"));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <Toggle
+        checked={checkUpdates}
+        onChange={onCheckUpdates}
+        label={t("Check for updates automatically")}
+        hint={t("Checks GitHub for new releases at startup and every six hours")}
+      />
+      <div className="flex items-center gap-3">
+        <Button loading={checking} onClick={check}>
+          {t("Check now")}
+        </Button>
+        {state.current && <Badge>{t("Version {current}", { current: state.current })}</Badge>}
+      </div>
+      <UpdateNotes update={state} />
     </div>
   );
 }
@@ -435,7 +474,7 @@ function Rules() {
       </div>
       <Card>
         {list.length === 0 ? (
-          <Empty title={t("No rules yet")} text={t("Create one here or tick the box when you categorise a transaction.")} />
+          <Empty title={t("No rules yet")} text={t("Create one here.")} />
         ) : (
           <ul className="divide-y divide-line">
             {list.map((r) => {

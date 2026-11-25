@@ -11,6 +11,7 @@ import { navigateTo, startHistory } from "./lib/history";
 import { prefetch } from "./lib/hooks";
 import { laterQueries, startQueries } from "./lib/queries";
 import { CommandPalette } from "./components/CommandPalette";
+import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
 import Overview from "./pages/Overview";
 import Transactions from "./pages/Transactions";
 import Contracts from "./pages/Contracts";
@@ -69,6 +70,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [, setMasked] = usePrivacy();
   const mainRef = useRef<HTMLElement>(null);
+  const update = useUpdate();
+  useInstalledNotice(update.current);
   const dark = theme === "dark" || (theme === "system" && systemDark);
 
   const reloadSettings = useCallback(async () => {
@@ -217,6 +220,7 @@ export default function App() {
                 <NavButton key={n.route} active={route === n.route} onClick={() => go(n.route)} icon={<n.icon className="size-4" />} label={n.label} />
               ))}
             </nav>
+            <UpdateHint update={update} onOpen={() => go("settings")} className="mx-2 mb-2" />
             <div className="border-t border-line p-2">
               <NavButton active={route === "settings"} onClick={() => go("settings")} icon={<SettingsIcon className="size-4" />} label={t("Settings")} />
             </div>
@@ -228,6 +232,7 @@ export default function App() {
             className="content min-h-0 min-w-0 flex-1 overflow-y-scroll"
           >
             <div key={visit} className="anim-page mx-auto w-full max-w-[1240px] px-4 pt-2 pb-28 md:px-6 md:py-6">
+              <UpdateHint update={update} onOpen={() => go("settings")} className="mb-3 md:hidden" />
               {page}
             </div>
           </main>

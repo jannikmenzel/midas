@@ -5,9 +5,10 @@ use crate::assets::{
 use crate::categories::{Category, CategoryInput};
 use crate::contracts::{Contract, ContractInput, ContractOverview};
 use crate::db::AppState;
+use crate::depot_import::{TradeDraft, TradeMapping, TradePreview};
 use crate::detect::Suggestion;
 use crate::error::{AppError, AppResult};
-use crate::import::{CsvMapping, CsvPreview, ImportResult};
+use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportResult};
 use crate::networth::{NetWorth, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
 use crate::rules::{Rule, RuleInput};
@@ -28,7 +29,13 @@ macro_rules! commands {
         )*
 
         pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
-            tauri::generate_handler![$($name,)* refresh_quotes]
+            tauri::generate_handler![
+                $($name,)*
+                refresh_quotes,
+                crate::updater::update_status,
+                crate::updater::check_update,
+                crate::updater::install_update
+            ]
         }
     };
 }
@@ -62,6 +69,10 @@ commands! {
 
     import::csv_preview(bytes: Vec<u8>) -> CsvPreview;
     import::csv_import(account_id: String, file_name: Option<String>, bytes: Vec<u8>, mapping: CsvMapping) -> ImportResult;
+    import::csv_draft(account_id: String, bytes: Vec<u8>, mapping: CsvMapping) -> ImportDraft;
+    depot_import::trade_csv_preview(bytes: Vec<u8>) -> TradePreview;
+    depot_import::trade_csv_import(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> ImportResult;
+    depot_import::trade_csv_draft(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> TradeDraft;
 
     contracts::list_contracts() -> Vec<Contract>;
     contracts::save_contract(input: ContractInput) -> String;

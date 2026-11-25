@@ -135,11 +135,7 @@ export function SecuritySheet({ target, onClose, onSaved }: { target: SecurityTa
             <Input value={form.symbol ?? ""} onChange={(e) => set("symbol", e.target.value || null)} placeholder="EUNL.DE" />
           </Field>
         </div>
-        {existing && (
-          <Field label={t("Prices")}>
-            <Prices security={existing} />
-          </Field>
-        )}
+        {existing && <Prices security={existing} />}
       </div>
     </Sheet>
   );

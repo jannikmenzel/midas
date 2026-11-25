@@ -10,6 +10,18 @@ export interface Settings {
   language: string;
   quotes_enabled: boolean;
   quotes_refreshed_at: string | null;
+  check_updates: boolean;
+}
+
+export interface Release {
+  version: string;
+  notes: { title: string; items: string[] }[];
+}
+
+export interface UpdateStatus {
+  current: string;
+  available: Release | null;
+  download: boolean;
 }
 
 export type AccountKind = "checking" | "savings" | "credit_card" | "cash" | "depot" | "crypto" | "loan" | "property" | "vehicle" | "other";
@@ -87,6 +99,7 @@ export interface Transaction {
   transfer_account_name: string | null;
   status: "booked" | "pending";
   source: string;
+  learned: number;
 }
 
 export interface TransactionInput {
@@ -179,7 +192,7 @@ export interface RuleInput {
   set_contract_id: string | null;
 }
 
-export interface CsvMapping {
+export type CsvMapping = {
   delimiter: string;
   header_row: number | null;
   date_col: number | null;
@@ -190,17 +203,68 @@ export interface CsvMapping {
   counterparty_col: number | null;
   iban_col: number | null;
   purpose_col: number | null;
-}
+};
 
 export interface CsvPreview {
   rows: string[][];
   mapping: CsvMapping;
 }
 
+export type TradeMapping = {
+  delimiter: string;
+  decimal: string;
+  header_row: number | null;
+  date_col: number | null;
+  kind_col: number | null;
+  isin_col: number | null;
+  name_col: number | null;
+  quantity_col: number | null;
+  price_col: number | null;
+  amount_col: number | null;
+  fees_col: number | null;
+  taxes_col: number | null;
+};
+
+export interface TradePreview {
+  rows: string[][];
+  mapping: TradeMapping;
+}
+
+export interface DraftRow {
+  date: string;
+  amount_cents: number;
+  counterparty: string | null;
+  purpose: string | null;
+  category_id: string | null;
+  duplicate: boolean;
+}
+
+export interface ImportDraft {
+  rows: DraftRow[];
+  skipped: number;
+}
+
+export interface TradeDraftRow {
+  date: string;
+  kind: TradeKind;
+  name: string;
+  new_security: boolean;
+  quantity: number;
+  price_micros: number;
+  amount_cents: number;
+  duplicate: boolean;
+}
+
+export interface TradeDraft {
+  rows: TradeDraftRow[];
+  skipped: number;
+}
+
 export interface ImportResult {
   imported: number;
   duplicates: number;
   skipped: number;
+  contracts: number;
 }
 
 export type Frequency = "weekly" | "biweekly" | "monthly" | "quarterly" | "half_yearly" | "yearly" | "custom";
@@ -282,6 +346,7 @@ export interface Suggestion {
   category_id: string | null;
   account_id: string;
   count: number;
+  confident: boolean;
 }
 
 export type SecurityKind = "stock" | "etf" | "fund" | "bond" | "crypto" | "commodity" | "other";
@@ -463,6 +528,10 @@ export const api = {
   csvPreview: (bytes: number[]) => invoke<CsvPreview>("csv_preview", { bytes }),
   csvImport: (accountId: string, fileName: string | null, bytes: number[], mapping: CsvMapping) =>
     invoke<ImportResult>("csv_import", { accountId, fileName, bytes, mapping }),
+  csvDraft: (accountId: string, bytes: number[], mapping: CsvMapping) => invoke<ImportDraft>("csv_draft", { accountId, bytes, mapping }),
+  tradeCsvDraft: (accountId: string, bytes: number[], mapping: TradeMapping) => invoke<TradeDraft>("trade_csv_draft", { accountId, bytes, mapping }),
+  tradeCsvPreview: (bytes: number[]) => invoke<TradePreview>("trade_csv_preview", { bytes }),
+  tradeCsvImport: (accountId: string, bytes: number[], mapping: TradeMapping) => invoke<ImportResult>("trade_csv_import", { accountId, bytes, mapping }),
 
   listContracts: () => invoke<Contract[]>("list_contracts"),
   saveContract: (input: ContractInput) => invoke<string>("save_contract", { input }),
@@ -487,6 +556,10 @@ export const api = {
   saveValuation: (input: ValuationInput) => invoke<string>("save_valuation", { input }),
   deleteValuation: (id: string) => invoke<void>("delete_valuation", { id }),
   refreshQuotes: () => invoke<QuoteRefresh>("refresh_quotes"),
+
+  updateStatus: () => invoke<UpdateStatus>("update_status"),
+  checkUpdate: () => invoke<Release | null>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
 
   netWorth: () => invoke<NetWorth>("net_worth"),
   netWorthHistory: (range: Range) => invoke<Point[]>("net_worth_history", { range }),

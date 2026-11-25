@@ -1,9 +1,11 @@
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{msg, AppResult};
 use crate::i18n::tr;
-use crate::util::{clean, new_id, now_ts, required};
+use crate::util::{clean, new_id, normalize_name, now_ts, required};
 
 #[derive(Debug, Serialize)]
 pub struct Rule {
@@ -177,25 +179,89 @@ fn candidates(conn: &Connection, ids: Option<&[String]>) -> AppResult<Vec<Candid
     Ok(rows)
 }
 
-fn run(conn: &Connection, ids: Option<&[String]>) -> AppResult<usize> {
-    let matchers = matchers(conn)?;
-    if matchers.is_empty() {
-        return Ok(0);
-    }
-    let mut changed = 0;
-    for c in candidates(conn, ids)? {
-        let mut category = c.category.clone();
-        let mut contract = c.contract.clone();
-        let mut category_set = c.locked;
-        for m in matchers.iter().filter(|m| m.matches(&c)) {
-            if !category_set && m.category.is_some() {
-                category = m.category.clone();
-                category_set = true;
-            }
-            if contract.is_none() && m.contract.is_some() {
-                contract = m.contract.clone();
+fn learn_key(counterparty: &str, amount: i64) -> Option<String> {
+    let name = normalize_name(counterparty);
+    (!name.is_empty()).then(|| format!("{}:{name}", if amount < 0 { "out" } else { "in" }))
+}
+
+struct Auto {
+    learned: HashMap<String, String>,
+    kinds: HashMap<String, String>,
+}
+
+impl Auto {
+    fn load(conn: &Connection) -> AppResult<Self> {
+        let kinds = conn
+            .prepare("SELECT id, kind FROM categories")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut learned = HashMap::new();
+        let mut stmt = conn.prepare(
+            "SELECT counterparty, amount_cents, category_id FROM transactions
+             WHERE category_locked = 1 AND category_id IS NOT NULL AND counterparty IS NOT NULL AND transfer_peer_id IS NULL
+             ORDER BY updated_at, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (counterparty, amount, category) = row?;
+            if let Some(key) = learn_key(&counterparty, amount) {
+                learned.insert(key, category);
             }
         }
+        Ok(Auto { learned, kinds })
+    }
+
+    fn category(&self, c: &Candidate) -> Option<String> {
+        if let Some(category) =
+            learn_key(&c.counterparty, c.amount).and_then(|k| self.learned.get(&k))
+        {
+            return Some(category.clone());
+        }
+        crate::catalog::lookup(&c.counterparty, &c.purpose, |id| {
+            match self.kinds.get(id).map(String::as_str) {
+                Some("expense") => c.amount < 0,
+                Some("income") => c.amount > 0,
+                Some(_) => true,
+                None => false,
+            }
+        })
+        .map(|hit| hit.category.to_string())
+    }
+}
+
+fn decide(matchers: &[Matcher], auto: &Auto, c: &Candidate) -> (Option<String>, Option<String>) {
+    let mut category = c.category.clone();
+    let mut contract = c.contract.clone();
+    let mut category_set = c.locked;
+    for m in matchers.iter().filter(|m| m.matches(c)) {
+        if !category_set && m.category.is_some() {
+            category = m.category.clone();
+            category_set = true;
+        }
+        if contract.is_none() && m.contract.is_some() {
+            contract = m.contract.clone();
+        }
+    }
+    if !category_set {
+        if let Some(found) = auto.category(c) {
+            category = Some(found);
+        }
+    }
+    (category, contract)
+}
+
+fn run(conn: &Connection, ids: Option<&[String]>) -> AppResult<usize> {
+    let matchers = matchers(conn)?;
+    let auto = Auto::load(conn)?;
+    let mut changed = 0;
+    for c in candidates(conn, ids)? {
+        let (category, contract) = decide(&matchers, &auto, &c);
         if category != c.category || contract != c.contract {
             conn.execute(
                 "UPDATE transactions SET category_id = ?2, contract_id = ?3 WHERE id = ?1",
@@ -207,8 +273,67 @@ fn run(conn: &Connection, ids: Option<&[String]>) -> AppResult<usize> {
     Ok(changed)
 }
 
+pub struct Draft<'a> {
+    pub amount: i64,
+    pub counterparty: Option<&'a str>,
+    pub purpose: Option<&'a str>,
+    pub iban: Option<&'a str>,
+}
+
+pub fn categories_for(
+    conn: &Connection,
+    account: &str,
+    drafts: &[Draft],
+) -> AppResult<Vec<Option<String>>> {
+    let matchers = matchers(conn)?;
+    let auto = Auto::load(conn)?;
+    Ok(drafts
+        .iter()
+        .map(|d| {
+            let c = Candidate {
+                id: String::new(),
+                account: account.to_string(),
+                amount: d.amount,
+                counterparty: d.counterparty.unwrap_or_default().to_string(),
+                purpose: d.purpose.unwrap_or_default().to_string(),
+                iban: d.iban.unwrap_or_default().to_string(),
+                category: None,
+                locked: false,
+                contract: None,
+            };
+            decide(&matchers, &auto, &c).0
+        })
+        .collect())
+}
+
 pub fn apply_to(conn: &Connection, ids: &[String]) -> AppResult<usize> {
     run(conn, Some(ids))
+}
+
+pub fn learn(conn: &Connection, counterparty: Option<&str>, amount: i64) -> AppResult<usize> {
+    let Some(key) = counterparty.and_then(|c| learn_key(c, amount)) else {
+        return Ok(0);
+    };
+    let mut stmt = conn.prepare(
+        "SELECT id, counterparty, amount_cents FROM transactions
+         WHERE category_locked = 0 AND counterparty IS NOT NULL AND transfer_peer_id IS NULL",
+    )?;
+    let ids: Vec<String> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?
+        .filter_map(Result::ok)
+        .filter(|(_, c, a)| learn_key(c, *a).as_ref() == Some(&key))
+        .map(|(id, _, _)| id)
+        .collect();
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    run(conn, Some(&ids))
 }
 
 pub fn apply_rules(conn: &Connection) -> AppResult<usize> {
@@ -401,17 +526,77 @@ mod tests {
     fn apply_rules_updates_existing_and_preview_counts() {
         let conn = open_in_memory();
         account(&conn, "giro");
-        let t = save_transaction(&conn, input("giro", "2026-02-01", -1299, "Spotify AB")).unwrap();
+        let t =
+            save_transaction(&conn, input("giro", "2026-02-01", -1299, "Klangwerk AB")).unwrap();
         assert_eq!(
-            preview_rule(&conn, rule("spotify", "streaming")).unwrap(),
+            preview_rule(&conn, rule("klangwerk", "streaming")).unwrap(),
             1
         );
-        save_rule(&conn, rule("spotify", "streaming")).unwrap();
+        save_rule(&conn, rule("klangwerk", "streaming")).unwrap();
         assert_eq!(apply_rules(&conn).unwrap(), 1);
         assert_eq!(apply_rules(&conn).unwrap(), 0);
         assert_eq!(
             get_transaction(&conn, t.id).unwrap().category_id.as_deref(),
             Some("streaming")
+        );
+    }
+
+    #[test]
+    fn unknown_merchants_learn_from_manual_choice() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let first = save_transaction(
+            &conn,
+            input("giro", "2026-02-01", -890, "Café Kranich 0815"),
+        )
+        .unwrap();
+        let second = save_transaction(
+            &conn,
+            input("giro", "2026-02-08", -1240, "CAFÉ KRANICH 0816"),
+        )
+        .unwrap();
+        let income =
+            save_transaction(&conn, input("giro", "2026-02-09", 500, "Café Kranich")).unwrap();
+        assert_eq!(first.category_id.as_deref(), Some("dining"));
+        let mut edit = input("giro", "2026-02-01", -890, "Café Kranich 0815");
+        edit.id = Some(first.id.clone());
+        edit.category_id = Some("hobbies".into());
+        let saved = save_transaction(&conn, edit).unwrap();
+        assert_eq!(saved.learned, 1);
+        assert_eq!(
+            get_transaction(&conn, second.id)
+                .unwrap()
+                .category_id
+                .as_deref(),
+            Some("hobbies")
+        );
+        assert_ne!(
+            get_transaction(&conn, income.id)
+                .unwrap()
+                .category_id
+                .as_deref(),
+            Some("hobbies")
+        );
+        let later =
+            save_transaction(&conn, input("giro", "2026-03-01", -700, "Café Kranich")).unwrap();
+        assert_eq!(later.category_id.as_deref(), Some("hobbies"));
+    }
+
+    #[test]
+    fn catalog_sorts_known_merchants_by_direction() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let netflix =
+            save_transaction(&conn, input("giro", "2026-02-01", -1399, "NETFLIX.COM")).unwrap();
+        assert_eq!(netflix.category_id.as_deref(), Some("streaming"));
+        let mut salary = input("giro", "2026-02-27", 285_000, "Arbeitgeber GmbH");
+        salary.purpose = Some("Gehalt Februar".into());
+        assert_eq!(
+            save_transaction(&conn, salary)
+                .unwrap()
+                .category_id
+                .as_deref(),
+            Some("salary")
         );
     }
 

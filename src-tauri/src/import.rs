@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Duration, NaiveDate};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -24,6 +24,7 @@ pub struct ImportResult {
     pub imported: usize,
     pub duplicates: usize,
     pub skipped: usize,
+    pub contracts: usize,
 }
 
 fn fingerprint(t: &RawTransaction, n: usize) -> String {
@@ -51,6 +52,46 @@ fn fingerprint(t: &RawTransaction, n: usize) -> String {
         .collect()
 }
 
+const TOLERANCE_DAYS: i64 = 3;
+
+fn duplicates(
+    conn: &Connection,
+    account_id: &str,
+    rows: &[RawTransaction],
+) -> AppResult<Vec<bool>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM transactions WHERE account_id = ?1 AND amount_cents = ?2 AND date BETWEEN ?3 AND ?4
+         ORDER BY abs(julianday(date) - julianday(?5)), id",
+    )?;
+    let mut claimed = HashSet::new();
+    let mut found = vec![false; rows.len()];
+    for days in [0, TOLERANCE_DAYS] {
+        for (i, row) in rows.iter().enumerate() {
+            if found[i] {
+                continue;
+            }
+            let span = Duration::days(days);
+            let ids = stmt.query_map(
+                params![
+                    account_id,
+                    row.amount_cents,
+                    iso(row.date - span),
+                    iso(row.date + span),
+                    iso(row.date)
+                ],
+                |r| r.get::<_, String>(0),
+            )?;
+            for id in ids {
+                if claimed.insert(id?) {
+                    found[i] = true;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
 pub fn ingest(
     conn: &Connection,
     account_id: &str,
@@ -73,14 +114,19 @@ pub fn ingest(
         "INSERT INTO imports (id, account_id, source, file_name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![import_id, account_id, source, file_name, now],
     )?;
+    let known = duplicates(&tx, account_id, &rows)?;
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut inserted = Vec::new();
     let mut duplicates = 0;
-    for row in &rows {
+    for (row, known) in rows.iter().zip(known) {
         let base = fingerprint(row, 0);
         let n = seen.entry(base).or_insert(0);
         let external = fingerprint(row, *n);
         *n += 1;
+        if known {
+            duplicates += 1;
+            continue;
+        }
         let id = new_id();
         let changed = tx.execute(
             "INSERT INTO transactions (id, account_id, date, value_date, amount_cents, currency, counterparty, counterparty_iban, purpose,
@@ -105,6 +151,7 @@ pub fn ingest(
         imported: inserted.len(),
         duplicates,
         skipped,
+        contracts: crate::detect::adopt(conn)?,
     })
 }
 
@@ -130,7 +177,7 @@ pub fn decode(bytes: &[u8]) -> String {
     }
 }
 
-fn delimiter(text: &str) -> u8 {
+pub(crate) fn delimiter(text: &str) -> u8 {
     let head: String = text.lines().take(30).collect::<Vec<_>>().join("\n");
     let count = |c: char| head.matches(c).count();
     let (semi, tab, comma) = (count(';'), count('\t'), count(','));
@@ -143,7 +190,7 @@ fn delimiter(text: &str) -> u8 {
     }
 }
 
-fn read_rows(text: &str, delim: u8) -> Vec<Vec<String>> {
+pub(crate) fn read_rows(text: &str, delim: u8) -> Vec<Vec<String>> {
     csv::ReaderBuilder::new()
         .delimiter(delim)
         .has_headers(false)
@@ -157,6 +204,10 @@ fn read_rows(text: &str, delim: u8) -> Vec<Vec<String>> {
 }
 
 pub fn parse_fixed(raw: &str, decimals: u32) -> Option<i64> {
+    parse_decimal(raw, decimals, None)
+}
+
+pub fn parse_decimal(raw: &str, decimals: u32, sep: Option<char>) -> Option<i64> {
     let mut s: String = raw
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '€' && *c != '\'')
@@ -181,17 +232,23 @@ pub fn parse_fixed(raw: &str, decimals: u32) -> Option<i64> {
     {
         return None;
     }
-    let (int, frac) = match s.rfind([',', '.']) {
-        Some(i)
-            if s.len() - i - 1 != 3
-                || s[..i].contains(if &s[i..=i] == "," { '.' } else { ',' }) =>
-        {
-            (s[..i].to_string(), s[i + 1..].to_string())
-        }
-        _ => (s.clone(), String::new()),
+    let (int, frac) = match sep {
+        Some(sep) => match s.rfind(sep) {
+            Some(i) => (s[..i].to_string(), s[i + 1..].to_string()),
+            None => (s.clone(), String::new()),
+        },
+        None => match s.rfind([',', '.']) {
+            Some(i)
+                if s.len() - i - 1 != 3
+                    || s[..i].contains(if &s[i..=i] == "," { '.' } else { ',' }) =>
+            {
+                (s[..i].to_string(), s[i + 1..].to_string())
+            }
+            _ => (s.clone(), String::new()),
+        },
     };
     let int: String = int.chars().filter(|c| c.is_ascii_digit()).collect();
-    if frac.len() > decimals as usize + 2 || frac.contains([',', '.']) {
+    if frac.len() > 12 || frac.contains([',', '.']) {
         return None;
     }
     let mut frac = frac;
@@ -210,14 +267,17 @@ pub fn parse_fixed(raw: &str, decimals: u32) -> Option<i64> {
 
 pub fn parse_date_any(raw: &str) -> Option<NaiveDate> {
     let s = raw.trim();
-    [
-        "%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d",
-    ]
-    .iter()
-    .find_map(|f| {
-        NaiveDate::parse_from_str(s, f)
-            .ok()
-            .filter(|d| d.year() >= 1900)
+    let day = s.split(['T', ' ']).next().unwrap_or(s);
+    [s, day].into_iter().find_map(|v| {
+        [
+            "%d.%m.%Y", "%d.%m.%y", "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%Y/%m/%d",
+        ]
+        .iter()
+        .find_map(|f| {
+            NaiveDate::parse_from_str(v, f)
+                .ok()
+                .filter(|d| d.year() >= 1900)
+        })
     })
 }
 
@@ -241,7 +301,7 @@ pub struct CsvPreview {
     pub mapping: CsvMapping,
 }
 
-fn has(cell: &str, words: &[&str]) -> bool {
+pub(crate) fn has(cell: &str, words: &[&str]) -> bool {
     words.iter().any(|w| cell.contains(w))
 }
 
@@ -325,9 +385,9 @@ fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
 }
 
 const MAX_BYTES: usize = 10_000_000;
-const MAX_CENTS: i64 = 1_000_000_000_000;
+pub(crate) const MAX_CENTS: i64 = 1_000_000_000_000;
 
-fn check_size(bytes: &[u8]) -> AppResult<()> {
+pub(crate) fn check_size(bytes: &[u8]) -> AppResult<()> {
     if bytes.len() > MAX_BYTES {
         return Err(msg(tr!(
             "The file is too large (max. 10 MB)",
@@ -407,6 +467,13 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping) -> AppResult<(Vec<RawTra
     Ok((out, skipped))
 }
 
+pub(crate) fn rows_of(bytes: &[u8], delim: &str) -> AppResult<Vec<Vec<String>>> {
+    check_size(bytes)?;
+    let text = decode(bytes);
+    let delim = delim.bytes().next().unwrap_or_else(|| delimiter(&text));
+    Ok(read_rows(&text, delim))
+}
+
 pub fn csv_import(
     conn: &Connection,
     account_id: String,
@@ -414,16 +481,58 @@ pub fn csv_import(
     bytes: Vec<u8>,
     mapping: CsvMapping,
 ) -> AppResult<ImportResult> {
-    check_size(&bytes)?;
-    let text = decode(&bytes);
-    let delim = mapping
-        .delimiter
-        .bytes()
-        .next()
-        .unwrap_or_else(|| delimiter(&text));
-    let rows = read_rows(&text, delim);
-    let (parsed, skipped) = parse_with(&rows, &mapping)?;
+    let (parsed, skipped) = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
     ingest(conn, &account_id, "csv", file_name, parsed, skipped)
+}
+
+#[derive(Debug, Serialize)]
+pub struct DraftRow {
+    pub date: String,
+    pub amount_cents: i64,
+    pub counterparty: Option<String>,
+    pub purpose: Option<String>,
+    pub category_id: Option<String>,
+    pub duplicate: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportDraft {
+    pub rows: Vec<DraftRow>,
+    pub skipped: usize,
+}
+
+pub fn csv_draft(
+    conn: &Connection,
+    account_id: String,
+    bytes: Vec<u8>,
+    mapping: CsvMapping,
+) -> AppResult<ImportDraft> {
+    let (parsed, skipped) = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
+    let known = duplicates(conn, &account_id, &parsed)?;
+    let drafts: Vec<crate::rules::Draft> = parsed
+        .iter()
+        .map(|r| crate::rules::Draft {
+            amount: r.amount_cents,
+            counterparty: r.counterparty.as_deref(),
+            purpose: r.purpose.as_deref(),
+            iban: r.iban.as_deref(),
+        })
+        .collect();
+    let categories = crate::rules::categories_for(conn, &account_id, &drafts)?;
+    let rows = parsed
+        .into_iter()
+        .zip(known)
+        .zip(categories)
+        .map(|((r, duplicate), category_id)| DraftRow {
+            date: iso(r.date),
+            amount_cents: r.amount_cents,
+            counterparty: r.counterparty,
+            purpose: r.purpose,
+            category_id,
+            duplicate,
+        })
+        .collect();
+    Ok(ImportDraft { rows, skipped })
 }
 
 #[cfg(test)]
@@ -450,6 +559,12 @@ mod tests {
         assert_eq!(parse_fixed("−7,00 €", 2), Some(-700));
         assert_eq!(parse_fixed("101,123456", 6), Some(101_123_456));
         assert_eq!(parse_fixed("abc", 2), None);
+        assert_eq!(parse_decimal("11.200000", 2, Some('.')), Some(1120));
+        assert_eq!(parse_fixed("108.000000", 2), Some(10800));
+        assert_eq!(
+            parse_decimal("75.6595140000", 6, Some('.')),
+            Some(75_659_514)
+        );
     }
 
     #[test]
@@ -493,7 +608,8 @@ mod tests {
             ImportResult {
                 imported: 3,
                 duplicates: 0,
-                skipped: 1
+                skipped: 1,
+                contracts: 0
             }
         );
         let again = csv_import(&conn, "giro".into(), None, DKB.as_bytes().to_vec(), m).unwrap();
@@ -502,7 +618,8 @@ mod tests {
             ImportResult {
                 imported: 0,
                 duplicates: 3,
-                skipped: 1
+                skipped: 1,
+                contracts: 0
             }
         );
         let page = list_transactions(&conn, TransactionFilter::default()).unwrap();
@@ -512,6 +629,43 @@ mod tests {
             Some("REWE Markt GmbH")
         );
         assert_eq!(page.items[0].date, "2026-11-20");
+    }
+
+    #[test]
+    fn matches_transactions_from_other_sources_once() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        for (date, cents) in [("2026-11-20", -2345), ("2026-11-15", -2345)] {
+            crate::transactions::save_transaction(
+                &conn,
+                crate::transactions::tests::input("giro", date, cents, "REWE"),
+            )
+            .unwrap();
+        }
+        let mut m = csv_preview(&conn, DKB.as_bytes().to_vec()).unwrap().mapping;
+        m.counterparty_col = Some(4);
+        let draft = csv_draft(&conn, "giro".into(), DKB.as_bytes().to_vec(), m.clone()).unwrap();
+        let flags: Vec<bool> = draft.rows.iter().map(|r| r.duplicate).collect();
+        assert_eq!(flags, vec![true, false, true]);
+        assert_eq!(draft.rows[0].category_id.as_deref(), Some("groceries"));
+        let result = csv_import(&conn, "giro".into(), None, DKB.as_bytes().to_vec(), m).unwrap();
+        assert_eq!((result.imported, result.duplicates), (1, 2));
+    }
+
+    #[test]
+    fn guesses_sparkasse_layout() {
+        let csv = "\"Auftragskonto\";\"Buchungstag\";\"Valutadatum\";\"Buchungstext\";\"Verwendungszweck\";\"Beguenstigter/Zahlungspflichtiger\";\"Kontonummer\";\"BLZ\";\"Betrag\";\"Waehrung\";\"Info\"\n\
+\"DE89370400440532013000\";\"24.11.26\";\"24.11.26\";\"FOLGELASTSCHRIFT\";\"SVWZ+Einkauf 4711\";\"REWE Markt GmbH\";\"DE02120300000000202051\";\"BYLADEM1001\";\"-12,00\";\"EUR\";\"Umsatz gebucht\"\n";
+        let m = csv_preview(&open_in_memory(), csv.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        assert_eq!(m.header_row, Some(0));
+        assert_eq!(m.date_col, Some(1));
+        assert_eq!(m.value_date_col, Some(2));
+        assert_eq!(m.purpose_col, Some(4));
+        assert_eq!(m.counterparty_col, Some(5));
+        assert_eq!(m.iban_col, Some(6));
+        assert_eq!(m.amount_col, Some(8));
     }
 
     #[test]

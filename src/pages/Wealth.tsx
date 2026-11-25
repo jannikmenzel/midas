@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ChevronDown, LineChart, Plus, RefreshCw } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, LineChart, Plus, RefreshCw, Upload } from "lucide-react";
 import { api, errorMessage, type Holding, type Range, type Security, type Trade } from "../lib/api";
 import { date, money, relativeTime } from "../lib/format";
 import { useQuery } from "../lib/hooks";
@@ -12,6 +12,7 @@ import { NetWorthChart, type Series } from "../components/NetWorthChart";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { SecuritySheet, TradeSheet, type SecurityTarget, type TradeTarget } from "../components/DepotSheets";
 import { RowChevron } from "../components/RowChevron";
+import { ImportDialog } from "../components/ImportDialog";
 import { Amount, AnimatedMoney, Button, Card, cx, Empty, PageHeader, Segmented, Skeleton, Tabs, useToast } from "../components/ui";
 
 const RANGES: { value: Range; label: string }[] = [
@@ -114,7 +115,7 @@ function HoldingRow({ h, onOpen }: { h: Holding; onOpen: () => void }) {
   );
 }
 
-function Positions({ onSecurity, onTrade }: { onSecurity: (s: Security) => void; onTrade: (t: TradeTarget) => void }) {
+function Positions({ onSecurity, onTrade, onImport }: { onSecurity: (s: Security) => void; onTrade: (t: TradeTarget) => void; onImport: () => void }) {
   const toast = useToast();
   const { settings, reloadSettings } = useApp();
   const portfolio = useQuery(queries.portfolio());
@@ -177,6 +178,9 @@ function Positions({ onSecurity, onTrade }: { onSecurity: (s: Security) => void;
                 {t("Update prices")}
               </Button>
             )}
+            <Button size="sm" icon={<Upload className="size-3.5" />} onClick={onImport}>
+              {t("Import")}
+            </Button>
             <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => onTrade({ new: true })}>
               {t("Order")}
             </Button>
@@ -269,6 +273,7 @@ export default function Wealth() {
   const [accountSheet, setAccountSheet] = useState<AccountTarget>(null);
   const [securitySheet, setSecuritySheet] = useState<SecurityTarget>(null);
   const [tradeSheet, setTradeSheet] = useState<TradeTarget>(null);
+  const [importing, setImporting] = useState(false);
   const worth = useQuery(queries.netWorth());
   const history = useQuery(queries.history(range));
   const accounts = useQuery(queries.accounts());
@@ -381,7 +386,7 @@ export default function Wealth() {
         <div ref={panels}>
           <div hidden={tab !== "positions"}>
             {hasDepot ? (
-              <Positions onSecurity={(s) => setSecuritySheet(s)} onTrade={setTradeSheet} />
+              <Positions onSecurity={(s) => setSecuritySheet(s)} onTrade={setTradeSheet} onImport={() => setImporting(true)} />
             ) : (
               <Card>
                 <Empty
@@ -404,6 +409,7 @@ export default function Wealth() {
       </div>
 
       <AccountSheet target={accountSheet} onClose={() => setAccountSheet(null)} />
+      <ImportDialog open={importing} onClose={() => setImporting(false)} accounts={accountList} mode="trades" />
       <SecuritySheet
         target={securitySheet}
         onClose={() => setSecuritySheet(null)}

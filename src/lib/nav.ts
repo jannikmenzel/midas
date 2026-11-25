@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from "react";
-import type { Settings } from "./api";
+import type { Release, Settings } from "./api";
 
 export type Route = "overview" | "transactions" | "contracts" | "wealth" | "settings";
 export type RouteParams = Record<string, string>;
@@ -25,6 +25,11 @@ export function useApp(): AppContextValue {
 }
 
 const DATA_CHANGED = "midas:data-changed";
+
+export const UPDATE_EVENT = "midas:update-checked";
+export function notifyUpdateChecked(release: Release | null) {
+  window.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: release }));
+}
 
 export function dataChanged() {
   window.dispatchEvent(new Event(DATA_CHANGED));
