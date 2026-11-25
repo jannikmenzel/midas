@@ -1,0 +1,79 @@
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+use crate::error::AppResult;
+
+pub fn get(conn: &Connection, key: &str) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+pub fn set(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+pub struct Settings {
+    pub language: String,
+    pub quotes_enabled: bool,
+    #[serde(default)]
+    pub quotes_refreshed_at: Option<String>,
+}
+
+pub fn get_settings(conn: &Connection) -> AppResult<Settings> {
+    Ok(Settings {
+        language: get(conn, "language")?.unwrap_or_else(|| "en".into()),
+        quotes_enabled: get(conn, "quotes_enabled")?.as_deref() == Some("1"),
+        quotes_refreshed_at: get(conn, "quotes_refreshed_at")?,
+    })
+}
+
+pub fn save_settings(conn: &Connection, settings: Settings) -> AppResult<Settings> {
+    let language = if settings.language == "de" {
+        "de"
+    } else {
+        "en"
+    };
+    set(conn, "language", language)?;
+    set(
+        conn,
+        "quotes_enabled",
+        if settings.quotes_enabled { "1" } else { "0" },
+    )?;
+    crate::i18n::set_language(language);
+    get_settings(conn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open_in_memory;
+
+    #[test]
+    fn settings_round_trip() {
+        let conn = open_in_memory();
+        let s = get_settings(&conn).unwrap();
+        assert_eq!((s.language.as_str(), s.quotes_enabled), ("en", false));
+        save_settings(
+            &conn,
+            Settings {
+                language: "de".into(),
+                quotes_enabled: true,
+                quotes_refreshed_at: None,
+            },
+        )
+        .unwrap();
+        let s = get_settings(&conn).unwrap();
+        assert_eq!((s.language.as_str(), s.quotes_enabled), ("de", true));
+        crate::i18n::set_language("en");
+    }
+}
