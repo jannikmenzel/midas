@@ -1,0 +1,502 @@
+import { useEffect, useState } from "react";
+import { Plus, Wand2 } from "lucide-react";
+import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type Rule, type RuleInput } from "../lib/api";
+import { centsToInput, iban, money, parseMoney } from "../lib/format";
+import { useQuery } from "../lib/hooks";
+import { queries, type Query } from "../lib/queries";
+import { LANGUAGES, lang, t } from "../lib/i18n";
+import { ACCOUNT_KINDS, categoryName, categoryOptions, COLORS } from "../lib/labels";
+import { dataChanged, useApp, useDataChanged, type Theme } from "../lib/nav";
+import { AccountSheet, ColorPicker, type AccountTarget } from "../components/AccountSheet";
+import { DeleteButton } from "../components/DeleteButton";
+import { RowChevron } from "../components/RowChevron";
+import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
+
+type Tab = "general" | "accounts" | "categories" | "rules";
+
+function useData<T>(query: Query<T>) {
+  const state = useQuery(query);
+  useDataChanged(state.reload);
+  return state;
+}
+
+function General() {
+  const toast = useToast();
+  const { settings, reloadSettings, theme, setTheme } = useApp();
+  const update = async (patch: Partial<typeof settings>) => {
+    try {
+      await api.saveSettings({ ...settings, ...patch });
+      await reloadSettings();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4">
+      <Card title={t("General")}>
+        <div className="flex flex-col gap-6 p-4">
+          <Section title={t("Appearance")}>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field label={t("Language")}>
+                <Select value={lang()} onChange={(e) => update({ language: e.target.value })}>
+                  {LANGUAGES.map((l) => (
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label={t("Theme")}>
+                <Select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+                  <option value="system">{t("Match system")}</option>
+                  <option value="light">{t("Light")}</option>
+                  <option value="dark">{t("Dark")}</option>
+                </Select>
+              </Field>
+            </div>
+          </Section>
+          <Section title={t("Price service")}>
+            <Toggle
+              checked={settings.quotes_enabled}
+              onChange={(v) => update({ quotes_enabled: v })}
+              label={t("Fetch prices from Yahoo Finance")}
+            />
+          </Section>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function Accounts() {
+  const accounts = useData(queries.accounts());
+  const [sheet, setSheet] = useState<AccountTarget>(null);
+  const list = accounts.data ?? [];
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setSheet({ kind: "checking" })}>
+          {t("Add account")}
+        </Button>
+      </div>
+      <Card>
+        {list.length === 0 ? (
+          <Empty title={t("No accounts yet")} />
+        ) : (
+          <ul className="divide-y divide-line">
+            {list.map((a: Account) => (
+              <li key={a.id}>
+                <button type="button" onClick={() => setSheet(a)} className="group flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-subtle">
+                  <CategoryDot color={a.color} className="size-2.5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-body font-medium">
+                      {a.name}
+                      {a.archived && <Badge>{t("Archived")}</Badge>}
+                    </span>
+                    <span className="block truncate text-xs text-muted">{[ACCOUNT_KINDS[a.kind], a.institution, a.iban && iban(a.iban)].filter(Boolean).join(" · ")}</span>
+                  </span>
+                  <Amount cents={a.balance_cents} currency={a.currency} signed={false} className="text-body" />
+                  <RowChevron />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <AccountSheet target={sheet} onClose={() => setSheet(null)} />
+    </div>
+  );
+}
+
+function CategoryDialog({ target, categories, onClose }: { target: CategoryInput | null; categories: Category[]; onClose: () => void }) {
+  const toast = useToast();
+  const [form, setForm] = useState<CategoryInput | null>(target);
+  useEffect(() => setForm(target), [target]);
+  if (!form) return null;
+  const parents = categories.filter((c) => !c.parent_id && c.id !== form.id && c.kind === form.kind);
+  const save = async () => {
+    try {
+      await api.saveCategory(form);
+      dataChanged();
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <Dialog
+      open={target !== null}
+      onClose={onClose}
+      title={form.id ? t("Edit category") : t("New category")}
+      footer={
+        <>
+          {form.id && (
+            <div className="mr-auto">
+              <DeleteButton
+                onConfirm={async () => {
+                  await api.deleteCategory(form.id!);
+                  dataChanged();
+                  onClose();
+                }}
+              />
+            </div>
+          )}
+          <Button onClick={onClose} className="max-md:hidden">{t("Cancel")}</Button>
+          <Button variant="primary" onClick={save}>
+            {t("Save")}
+          </Button>
+        </>
+      }
+    >
+      <Field label={t("Name")}>
+        <Input autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      </Field>
+      <Field label={t("Type")}>
+        <PickSelect
+          options={[
+            { value: "expense", label: t("Expense") },
+            { value: "income", label: t("Income") },
+            { value: "transfer", label: t("Transfer") },
+          ]}
+          value={form.kind}
+          onChange={(v) => setForm({ ...form, kind: v as CategoryKind, parent_id: null })}
+        />
+      </Field>
+      <Field label={t("Parent category")}>
+        <PickSelect
+          value={form.parent_id ?? ""}
+          onChange={(v) => setForm({ ...form, parent_id: v || null })}
+          options={[
+            { value: "", label: t("None (main category)") },
+            ...parents.map((c) => ({
+              value: c.id,
+              label: categoryName(c),
+              color: c.color,
+            })),
+          ]}
+        />
+      </Field>
+      <Field label={t("Color")}>
+        <ColorPicker value={form.color} onChange={(c) => setForm({ ...form, color: c })} />
+      </Field>
+    </Dialog>
+  );
+}
+
+function Categories() {
+  const categories = useData(queries.categories());
+  const [edit, setEdit] = useState<CategoryInput | null>(null);
+  const list = categories.data ?? [];
+  const sections: { kind: CategoryKind; title: string }[] = [
+    { kind: "expense", title: t("Expenses") },
+    { kind: "income", title: t("Income") },
+    { kind: "transfer", title: t("Transfers") },
+  ];
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <Button
+          variant="primary"
+          size="sm"
+          icon={<Plus className="size-3.5" />}
+          onClick={() =>
+            setEdit({
+              name: "",
+              kind: "expense",
+              parent_id: null,
+              color: COLORS[0],
+            })
+          }
+        >
+          {t("New category")}
+        </Button>
+      </div>
+      {sections.map((s) => (
+        <Card key={s.kind} title={s.title}>
+          <ul className="divide-y divide-line">
+            {list
+              .filter((c) => c.kind === s.kind)
+              .map((c) => (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEdit({
+                        id: c.id,
+                        name: categoryName(c),
+                        kind: c.kind,
+                        parent_id: c.parent_id,
+                        color: c.color,
+                      })
+                    }
+                    className="group flex w-full items-center gap-3 py-2 pr-4 text-left text-body hover:bg-subtle"
+                    style={{ paddingLeft: c.parent_id ? 40 : 16 }}
+                  >
+                    <CategoryDot color={c.color} className="size-2.5" />
+                    <span className={c.parent_id ? "flex-1" : "flex-1 font-medium"}>{categoryName(c)}</span>
+                    {c.transaction_count > 0 && <span className="tabular text-xs text-muted">{c.transaction_count}</span>}
+                    <RowChevron />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </Card>
+      ))}
+      <CategoryDialog target={edit} categories={list} onClose={() => setEdit(null)} />
+    </div>
+  );
+}
+
+function emptyRule(): RuleInput {
+  return {
+    name: "",
+    enabled: true,
+    match_counterparty: null,
+    match_purpose: null,
+    match_iban: null,
+    match_account_id: null,
+    direction: "out",
+    min_cents: null,
+    max_cents: null,
+    set_category_id: null,
+    set_contract_id: null,
+  };
+}
+
+function RuleDialog({ target, categories, accounts, onClose }: { target: RuleInput | null; categories: Category[]; accounts: Account[]; onClose: () => void }) {
+  const toast = useToast();
+  const [form, setForm] = useState<RuleInput | null>(target);
+  const [min, setMin] = useState("");
+  const [max, setMax] = useState("");
+  const [matches, setMatches] = useState<number | null>(null);
+  useEffect(() => {
+    setForm(target);
+    setMin(target?.min_cents ? centsToInput(target.min_cents) : "");
+    setMax(target?.max_cents ? centsToInput(target.max_cents) : "");
+  }, [target]);
+  const full = form
+    ? {
+        ...form,
+        name: form.name || form.match_counterparty || form.match_purpose || t("Rule"),
+        min_cents: parseMoney(min),
+        max_cents: parseMoney(max),
+      }
+    : null;
+  useEffect(() => {
+    if (!full) return;
+    const id = setTimeout(() => {
+      api
+        .previewRule(full)
+        .then(setMatches)
+        .catch(() => setMatches(null));
+    }, 300);
+    return () => clearTimeout(id);
+  }, [JSON.stringify(full)]);
+  if (!form || !full) return null;
+  const set = <K extends keyof RuleInput>(key: K, value: RuleInput[K]) => setForm({ ...form, [key]: value });
+  const save = async () => {
+    try {
+      await api.saveRule(full);
+      dataChanged();
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <Dialog
+      open={target !== null}
+      onClose={onClose}
+      wide
+      title={form.id ? t("Edit rule") : t("New rule")}
+      footer={
+        <>
+          {form.id && (
+            <div className="mr-auto">
+              <DeleteButton
+                onConfirm={async () => {
+                  await api.deleteRule(form.id!);
+                  dataChanged();
+                  onClose();
+                }}
+              />
+            </div>
+          )}
+          <Button onClick={onClose} className="max-md:hidden">{t("Cancel")}</Button>
+          <Button variant="primary" onClick={save}>
+            {t("Save")}
+          </Button>
+        </>
+      }
+    >
+      <Field label={t("Name")}>
+        <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder={full.name} />
+      </Field>
+      <Section title={t("When")}>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label={t("Recipient contains")}>
+            <Input value={form.match_counterparty ?? ""} onChange={(e) => set("match_counterparty", e.target.value || null)} placeholder="REWE" />
+          </Field>
+          <Field label={t("Purpose contains")}>
+            <Input value={form.match_purpose ?? ""} onChange={(e) => set("match_purpose", e.target.value || null)} />
+          </Field>
+          <Field label="IBAN">
+            <IbanInput value={form.match_iban ?? ""} onChange={(v) => set("match_iban", v || null)} />
+          </Field>
+          <Field label={t("Account")}>
+            <PickSelect
+              value={form.match_account_id ?? ""}
+              onChange={(v) => set("match_account_id", v || null)}
+              options={[
+                { value: "", label: t("All accounts") },
+                ...accounts.map((a) => ({
+                  value: a.id,
+                  label: a.name,
+                  color: a.color,
+                })),
+              ]}
+            />
+          </Field>
+          <Field label={t("Direction")}>
+            <PickSelect
+              options={[
+                { value: "any", label: t("All") },
+                { value: "in", label: t("In") },
+                { value: "out", label: t("Out") },
+              ]}
+              value={form.direction}
+              onChange={(v) => set("direction", v as typeof form.direction)}
+            />
+          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t("Min. amount")}>
+              <Input inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} />
+            </Field>
+            <Field label={t("Max. amount")}>
+              <Input inputMode="decimal" value={max} onChange={(e) => setMax(e.target.value)} />
+            </Field>
+          </div>
+        </div>
+      </Section>
+      <Section title={t("Then")}>
+        <div className="grid grid-cols-1 gap-3">
+          <Field label={t("Set category")}>
+            <PickSelect value={form.set_category_id ?? ""} onChange={(v) => set("set_category_id", v || null)} options={categoryOptions(categories, undefined, t("Keep"))} />
+          </Field>
+        </div>
+      </Section>
+      <div className="flex items-center justify-between gap-3">
+        <Toggle checked={form.enabled} onChange={(v) => set("enabled", v)} label={t("Active")} />
+        {matches !== null && <span className="text-xs text-muted">{t("Matches {n} existing transactions", { n: matches })}</span>}
+      </div>
+    </Dialog>
+  );
+}
+
+function Rules() {
+  const toast = useToast();
+  const rules = useData(queries.rules());
+  const categories = useData(queries.categories());
+  const accounts = useData(queries.accounts());
+  const [edit, setEdit] = useState<RuleInput | null>(null);
+  const list = rules.data ?? [];
+  const cats = new Map((categories.data ?? []).map((c) => [c.id, c]));
+  const applyAll = async () => {
+    try {
+      const n = await api.applyRules();
+      toast.success(t("{n} transactions updated", { n }));
+      dataChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const describe = (r: Rule) =>
+    [
+      r.match_counterparty && t('recipient contains "{text}"', { text: r.match_counterparty }),
+      r.match_purpose && t('purpose contains "{text}"', { text: r.match_purpose }),
+      r.match_iban && `IBAN ${iban(r.match_iban)}`,
+      r.min_cents !== null && `≥ ${money(r.min_cents)}`,
+      r.max_cents !== null && `≤ ${money(r.max_cents)}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-body text-muted">{t("Rules sort new and imported transactions automatically. Categories you set by hand are kept.")}</p>
+        <div className="flex gap-2">
+          <Button size="sm" icon={<Wand2 className="size-3.5" />} onClick={applyAll} disabled={!list.length}>
+            {t("Apply to all")}
+          </Button>
+          <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setEdit(emptyRule())}>
+            {t("New rule")}
+          </Button>
+        </div>
+      </div>
+      <Card>
+        {list.length === 0 ? (
+          <Empty title={t("No rules yet")} text={t("Create one here or tick the box when you categorise a transaction.")} />
+        ) : (
+          <ul className="divide-y divide-line">
+            {list.map((r) => {
+              const cat = r.set_category_id ? cats.get(r.set_category_id) : undefined;
+              return (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    onClick={() => setEdit(r)}
+                    className="group flex w-full items-center gap-3 px-4 py-2.5 text-left text-body hover:bg-subtle"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2 font-medium">
+                        {r.name}
+                        {!r.enabled && <Badge>{t("Off")}</Badge>}
+                      </span>
+                      <span className="block truncate text-xs text-muted">{describe(r)}</span>
+                    </span>
+                    <span className="flex flex-wrap justify-end gap-1">
+                      {cat && (
+                        <Badge>
+                          <CategoryDot color={cat.color} />
+                          {categoryName(cat)}
+                        </Badge>
+                      )}
+                    </span>
+                    <RowChevron />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Card>
+      <RuleDialog target={edit} categories={categories.data ?? []} accounts={accounts.data ?? []} onClose={() => setEdit(null)} />
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  const { params } = useApp();
+  const [tab, setTab] = useState<Tab>((params.tab as Tab) ?? "general");
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader title={t("Settings")} subtitle={t("Accounts, categories and rules.")} />
+      <div className="overflow-x-auto">
+        <Tabs
+          items={[
+            { value: "general", label: t("General") },
+            { value: "accounts", label: t("Accounts") },
+            { value: "categories", label: t("Categories") },
+            { value: "rules", label: t("Rules") },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
+      </div>
+      {tab === "general" && <General />}
+      {tab === "accounts" && <Accounts />}
+      {tab === "categories" && <Categories />}
+      {tab === "rules" && <Rules />}
+    </div>
+  );
+}

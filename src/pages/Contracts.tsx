@@ -1,0 +1,229 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Repeat, X } from "lucide-react";
+import { api, errorMessage, type Contract, type Suggestion } from "../lib/api";
+import { date, money } from "../lib/format";
+import { useQuery } from "../lib/hooks";
+import { queries } from "../lib/queries";
+import { t } from "../lib/i18n";
+import { categoryName, FREQUENCIES, translated } from "../lib/labels";
+import { dataChanged, useApp, useDataChanged } from "../lib/nav";
+import { ContractSheet, type ContractTarget } from "../components/ContractSheet";
+import { RowChevron } from "../components/RowChevron";
+import { Amount, AnimatedMoney, Badge, Button, Card, CategoryDot, Empty, IconButton, Kpi, PageHeader, Placeholder, Skeleton, Tabs, useToast } from "../components/ui";
+
+type View = "costs" | "income" | "inactive";
+
+function Short({ short, long }: { short: string; long: string }) {
+  return (
+    <>
+      <span className="md:hidden">{short}</span>
+      <span className="max-md:hidden">{long}</span>
+    </>
+  );
+}
+
+function Note({ c }: { c: Contract }) {
+  const toast = useToast();
+  if (c.status === "paused") return <Badge>{t("Paused")}</Badge>;
+  if (c.status === "cancelled") return <Badge tone="neg">{t("Cancelled")}</Badge>;
+  if (!c.price_change_cents) return null;
+  const dismiss = () =>
+    api
+      .dismissPriceChange(c.id)
+      .then(dataChanged)
+      .catch((e) => toast.error(errorMessage(e)));
+  return (
+    <Badge tone="warn" className="pr-0.5">
+      {t("Price changed")}
+      <button type="button" onClick={dismiss} aria-label={t("Dismiss")} title={t("Dismiss")} className="relative z-10 rounded-sm p-0.5 opacity-70 hover:bg-warn/15 hover:opacity-100 touch:-my-1.5 touch:p-1.5 touch:opacity-100">
+        <X className="size-3" />
+      </button>
+    </Badge>
+  );
+}
+
+function ContractRow({ c, onOpen }: { c: Contract; onOpen: () => void }) {
+  return (
+    <li className="group relative flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-0 hover:bg-subtle touch:py-3.5">
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2">
+          <button type="button" onClick={onOpen} className="truncate text-left text-body after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-fg/20">
+            {c.name}
+          </button>
+          <Note c={c} />
+        </span>
+        <span className="mt-0.5 block truncate text-xs text-muted">
+          {[FREQUENCIES[c.frequency], c.next_due ? t("next {date}", { date: date(c.next_due) }) : null].filter(Boolean).join(" · ")}
+        </span>
+      </span>
+      <Amount cents={c.amount_cents} className="text-body" />
+      <RowChevron />
+    </li>
+  );
+}
+
+function Suggestions({ items, onAccept, onDismiss }: { items: Suggestion[]; onAccept: (s: Suggestion) => void; onDismiss: (s: Suggestion) => void }) {
+  const [all, setAll] = useState(false);
+  if (!items.length) return null;
+  const shown = all ? items : items.slice(0, 3);
+  return (
+    <Card title={t("Recurring payments found")}>
+      <ul>
+        {shown.map((s) => (
+          <li key={s.key} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-0">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-body">{s.name}</span>
+              <span className="block truncate text-xs text-muted">
+                {FREQUENCIES[s.frequency]} · {t("{n} payments", { n: s.count })}
+              </span>
+            </span>
+            <Amount cents={s.amount_cents} className="text-body" />
+            <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => onAccept(s)}>
+              {t("Add")}
+            </Button>
+            <IconButton label={t("Dismiss")} onClick={() => onDismiss(s)}>
+              <X className="size-3.5" />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
+      {items.length > 3 && (
+        <button type="button" onClick={() => setAll(!all)} className="w-full border-t border-line px-4 py-2 text-left text-xs text-muted hover:bg-subtle hover:text-fg">
+          {all ? t("Show less") : t("Show all ({n})", { n: items.length })}
+        </button>
+      )}
+    </Card>
+  );
+}
+
+export default function Contracts() {
+  const toast = useToast();
+  const { params } = useApp();
+  const [view, setView] = useState<View>("costs");
+  const [sheet, setSheet] = useState<ContractTarget>(params.new === "1" ? { draft: { name: "" } } : null);
+  const contracts = useQuery(queries.contracts());
+  const overview = useQuery(queries.contractOverview());
+  const suggestions = useQuery(queries.suggestions());
+  const categories = useQuery(queries.categories());
+  const accounts = useQuery(queries.accounts());
+
+  useDataChanged(() => {
+    contracts.reload();
+    overview.reload();
+    suggestions.reload();
+  });
+
+  const list = contracts.data ?? [];
+  const pendingOpen = useRef<string | undefined>(params.open);
+  useEffect(() => {
+    const c = pendingOpen.current && list.find((i) => i.id === pendingOpen.current);
+    if (!c) return;
+    pendingOpen.current = undefined;
+    setSheet(c);
+  }, [list]);
+  const inView = (c: Contract, v: View) => (v === "inactive" ? c.status !== "active" : c.status === "active" && (v === "costs" ? c.amount_cents < 0 : c.amount_cents > 0));
+  const shown = list.filter((c) => inView(c, view));
+  const groups = useMemo(() => {
+    const out = new Map<string, { name: string; color: string | null; items: Contract[]; monthly: number }>();
+    for (const c of shown) {
+      const key = c.category_id ?? "";
+      const g = out.get(key) ?? { name: c.category_name ? translated(c.category_name, c.category_builtin) : categoryName(null), color: c.category_color, items: [], monthly: 0 };
+      g.items.push(c);
+      g.monthly += c.monthly_cents;
+      out.set(key, g);
+    }
+    return [...out.values()].sort((a, b) => Math.abs(b.monthly) - Math.abs(a.monthly));
+  }, [shown]);
+
+  const o = overview.data;
+  const accept = (s: Suggestion) =>
+    setSheet({
+      draft: {
+        name: s.name,
+        amount_cents: s.amount_cents,
+        frequency: s.frequency,
+        first_due: s.next_due,
+        category_id: s.category_id,
+        account_id: s.account_id,
+        match_counterparty: s.counterparty,
+      },
+    });
+  const dismiss = async (s: Suggestion) => {
+    try {
+      await api.dismissSuggestion(s.key);
+      suggestions.reload();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title={t("Contracts")}
+        subtitle={t("Fixed costs, subscriptions and regular income.")}
+        primary={{ label: t("New contract"), icon: <Plus className="size-3.5" />, onClick: () => setSheet({ draft: { name: "" } }) }}
+      />
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+        <Kpi
+          label={<Short short={t("Fixed costs / month")} long={t("Fixed costs per month")} />}
+          value={o ? <AnimatedMoney cents={o.monthly_cost_cents} /> : <Placeholder className="w-[9ch]" />}
+          sub={o ? t("{amount} per year", { amount: money(o.monthly_cost_cents * 12) }) : <Placeholder className="w-[13ch]" />}
+        />
+        <Kpi
+          label={<Short short={t("Income / month")} long={t("Regular income per month")} />}
+          value={o ? <AnimatedMoney cents={o.monthly_income_cents} /> : <Placeholder className="w-[9ch]" />}
+          tone="pos"
+          sub={o ? t("{amount} per year", { amount: money(o.monthly_income_cents * 12) }) : <Placeholder className="w-[13ch]" />}
+        />
+        <Kpi
+          className="order-first col-span-2 md:order-none md:col-span-1"
+          label={t("Left after fixed costs")}
+          value={o ? <AnimatedMoney cents={o.monthly_income_cents - o.monthly_cost_cents} /> : <Placeholder className="w-[9ch]" />}
+          tone={o && o.monthly_income_cents < o.monthly_cost_cents ? "neg" : undefined}
+          sub={o ? t("{n} active contracts", { n: o.active_count }) : <Placeholder className="w-[13ch]" />}
+        />
+      </div>
+
+      {contracts.data && <Suggestions items={suggestions.data ?? []} onAccept={accept} onDismiss={dismiss} />}
+
+      <Tabs
+        items={[
+          { value: "costs", label: t("Costs"), count: list.filter((c) => inView(c, "costs")).length },
+          { value: "income", label: t("Income"), count: list.filter((c) => inView(c, "income")).length },
+          { value: "inactive", label: t("Inactive"), count: list.filter((c) => inView(c, "inactive")).length },
+        ]}
+        value={view}
+        onChange={setView}
+      />
+
+      <Card>
+        {contracts.loading && !contracts.data ? (
+          <Skeleton rows={6} />
+        ) : groups.length === 0 ? (
+          <Empty icon={<Repeat className="size-6" />} title={t("No contracts here yet")} text={t("Add rent, insurance, phone or subscriptions to see your fixed costs.")} />
+        ) : (
+          groups.map((g) => (
+            <section key={g.name}>
+              <header className="flex items-center justify-between gap-2 border-b border-line bg-subtle px-4 py-1.5 text-xs text-muted">
+                <span className="flex items-center gap-2">
+                  <CategoryDot color={g.color} />
+                  {g.name}
+                </span>
+                {view !== "inactive" && <span className="tabular">{t("{amount} / month", { amount: money(Math.abs(g.monthly)) })}</span>}
+              </header>
+              <ul>
+                {g.items.map((c) => (
+                  <ContractRow key={c.id} c={c} onOpen={() => setSheet(c)} />
+                ))}
+              </ul>
+            </section>
+          ))
+        )}
+      </Card>
+
+      <ContractSheet target={sheet} categories={categories.data ?? []} accounts={accounts.data ?? []} onClose={() => setSheet(null)} />
+    </div>
+  );
+}

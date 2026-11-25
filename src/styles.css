@@ -1,6 +1,27 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant touch (@media (hover: none) and (pointer: coarse));
+
+@theme {
+  --breakpoint-md: 64rem;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 1.4;
+  --text-body: 13px;
+  --text-body--line-height: 1.5;
+  --text-title: 15px;
+  --text-title--line-height: 1.35;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  :root {
+    --text-2xs: 12px;
+    --text-xs: 13px;
+    --text-sm: 15px;
+    --text-body: 15px;
+    --text-title: 17px;
+  }
+}
 
 :root {
   --bg: #f7f7f6;
@@ -15,10 +36,8 @@
   --neg: #b5472f;
   --warn: #a3621a;
   --info: #3d5a99;
-  --dusk: #7d879c;
   --pos-soft: #62a58d;
   --neg-soft: #d68a76;
-  --profit: #3d3d3b;
   --overlay: rgb(0 0 0 / 0.28);
   --surface: linear-gradient(180deg, #ffffff, #fcfcfb);
   --surface-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(17 17 17 / 0.05), 0 8px 20px -12px rgb(17 17 17 / 0.12);
@@ -54,10 +73,8 @@
   --neg: #e8836a;
   --warn: #e5a96b;
   --info: #8fa6e0;
-  --dusk: #7f8aa6;
   --pos-soft: #468f76;
   --neg-soft: #b05f4c;
-  --profit: #c2c2be;
   --overlay: rgb(0 0 0 / 0.55);
   --surface: linear-gradient(180deg, #181818, #131313);
   --surface-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 28px -14px rgb(0 0 0 / 0.8);
@@ -121,8 +138,9 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--text-body);
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   user-select: none;
 }
 
@@ -169,6 +187,31 @@ input[type="number"]::-webkit-inner-spin-button {
   border: 2px solid transparent;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  * {
+    scrollbar-width: none;
+  }
+  ::-webkit-scrollbar {
+    display: none;
+  }
+  .hover\:bg-subtle:active {
+    background-color: var(--subtle);
+  }
+  .hover\:bg-hover:active {
+    background-color: var(--hover);
+  }
+  html[data-keyboard] .tabbar {
+    display: none;
+  }
+}
+
 ::selection {
   background: color-mix(in srgb, var(--info) 28%, transparent);
 }
@@ -196,6 +239,22 @@ input[type="number"]::-webkit-inner-spin-button {
     stroke-dashoffset: 0;
   }
 }
+@keyframes rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sink {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes guard {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
 @keyframes breathe {
   from {
     opacity: 0.15;
@@ -213,6 +272,10 @@ input[type="number"]::-webkit-inner-spin-button {
   animation: fade-in 220ms ease-out;
 }
 
+.skeleton-in {
+  animation: fade-in 240ms ease-out 120ms both;
+}
+
 [data-state="open"] > .anim-overlay,
 [data-state="open"] > .anim-sheet,
 [data-state="open"] > .anim-dialog {
@@ -222,6 +285,25 @@ input[type="number"]::-webkit-inner-spin-button {
 [data-state="closed"] > .anim-sheet,
 [data-state="closed"] > .anim-dialog {
   animation: fade-out 140ms ease-in forwards;
+}
+[data-state="open"] > .anim-rise {
+  animation:
+    rise 340ms cubic-bezier(0.32, 0.72, 0, 1),
+    guard 300ms;
+}
+[data-state="open"] > .anim-dialog {
+  animation:
+    fade-in 180ms ease-out,
+    guard 300ms;
+}
+[data-state="pre"] {
+  pointer-events: none;
+}
+[data-state="closed"] > .anim-rise {
+  animation: sink 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+[data-state="pre"] > .anim-rise {
+  transform: translateY(100%);
 }
 [data-state="pre"] > .anim-overlay,
 [data-state="pre"] > .anim-sheet,
@@ -241,9 +323,6 @@ input[type="number"]::-webkit-inner-spin-button {
 
 .moment {
   animation: fade-in 240ms ease-out;
-}
-.moment[data-instant] {
-  animation: none;
 }
 .moment[data-leaving] {
   pointer-events: none;
@@ -356,11 +435,13 @@ input[type="number"]::-webkit-inner-spin-button {
 
 @media (prefers-reduced-motion: reduce) {
   .anim-page,
+  .skeleton-in,
   .anim-pop,
   .anim-toast,
   [data-state] > .anim-overlay,
   [data-state] > .anim-sheet,
-  [data-state] > .anim-dialog {
+  [data-state] > .anim-dialog,
+  [data-state] > .anim-rise {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
   }

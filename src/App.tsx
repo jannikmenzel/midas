@@ -1,19 +1,267 @@
-import { useEffect } from "react";
-import { PageHeader } from "./components/ui";
-import { t } from "./lib/i18n";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeftRight, Landmark, LayoutDashboard, Repeat, Search, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
+import { api, errorMessage, type Settings } from "./lib/api";
+import { AppContext, type Route, type RouteParams, type Theme } from "./lib/nav";
+import { cx, ErrorNote, PrivacyToggle } from "./components/ui";
+import { isLang, lang, setLang, t } from "./lib/i18n";
 import { dismissSplash } from "./lib/splash";
+import { isMasked, usePrivacy } from "./lib/privacy";
+import { IS_MAC, keys } from "./lib/platform";
+import { navigateTo, startHistory } from "./lib/history";
+import { prefetch } from "./lib/hooks";
+import { laterQueries, startQueries } from "./lib/queries";
+import { CommandPalette } from "./components/CommandPalette";
+import Overview from "./pages/Overview";
+import Transactions from "./pages/Transactions";
+import Contracts from "./pages/Contracts";
+import Wealth from "./pages/Wealth";
+import SettingsPage from "./pages/Settings";
+
+const NAV: { route: Route; label: string; icon: LucideIcon }[] = [
+  { route: "overview", label: t("Overview"), icon: LayoutDashboard },
+  { route: "transactions", label: t("Transactions"), icon: ArrowLeftRight },
+  { route: "contracts", label: t("Contracts"), icon: Repeat },
+  { route: "wealth", label: t("Wealth"), icon: Landmark },
+  { route: "settings", label: t("Settings"), icon: SettingsIcon },
+];
+
+const ONE_SHOT = new Set(["new", "import", "open"]);
+
+const lasting = (params: RouteParams): RouteParams => Object.fromEntries(Object.entries(params).filter(([k]) => !ONE_SHOT.has(k)));
+
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+
+function readTheme(): Theme {
+  try {
+    const stored = localStorage.getItem("theme");
+    return stored === "light" || stored === "dark" ? stored : "system";
+  } catch {
+    return "system";
+  }
+}
+
+function NavButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: ReactNode; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      className={cx(
+        "flex h-8 w-full items-center gap-2.5 rounded-md border px-2.5 text-body whitespace-nowrap transition-colors duration-150 touch:h-11",
+        active ? "nav-active font-medium text-fg" : "border-transparent text-fg/70 hover:bg-hover hover:text-fg",
+      )}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
 
 export default function App() {
-  useEffect(() => {
-    dismissSplash();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [warm, setWarm] = useState(false);
+  const [route, setRoute] = useState<Route>("overview");
+  const [params, setParams] = useState<RouteParams>({});
+  const [visit, setVisit] = useState(0);
+  const [theme, setThemeState] = useState<Theme>(readTheme);
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia(DARK_QUERY).matches);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [, setMasked] = usePrivacy();
+  const mainRef = useRef<HTMLElement>(null);
+  const dark = theme === "dark" || (theme === "system" && systemDark);
+
+  const reloadSettings = useCallback(async () => {
+    try {
+      const loaded = await api.getSettings();
+      if (isLang(loaded.language) && loaded.language !== lang()) return setLang(loaded.language);
+      setSettings(loaded);
+    } catch (e) {
+      setLoadError(errorMessage(e));
+    }
   }, []);
 
+  useEffect(() => {
+    reloadSettings();
+  }, [reloadSettings]);
+
+  const ready = Boolean(settings);
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    Promise.race([prefetch(startQueries()), new Promise((resolve) => setTimeout(resolve, 1500))]).then(() => {
+      if (!live) return;
+      setWarm(true);
+      setTimeout(() => laterQueries().reduce((chain, query) => chain.then(() => prefetch([query])), Promise.resolve()), 600);
+    });
+    return () => {
+      live = false;
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    if (warm || loadError) dismissSplash();
+  }, [warm, loadError]);
+
+  useEffect(() => {
+    const mq = window.matchMedia(DARK_QUERY);
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("theme-switching");
+    root.classList.toggle("dark", dark);
+    const id = requestAnimationFrame(() => root.classList.remove("theme-switching"));
+    return () => cancelAnimationFrame(id);
+  }, [dark]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "k" && !e.shiftKey) {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+      } else if (key === "h" && e.shiftKey) {
+        e.preventDefault();
+        setMasked(!isMasked());
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [setMasked]);
+
+  const setTheme = useCallback((next: Theme) => {
+    try {
+      localStorage.setItem("theme", next);
+    } catch {
+      return;
+    }
+    setThemeState(next);
+  }, []);
+
+  const show = useCallback((next: Route, nextParams: RouteParams) => {
+    setRoute(next);
+    setParams(nextParams);
+    setVisit((v) => v + 1);
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, []);
+
+  const go = useCallback(
+    (next: Route, nextParams: RouteParams = {}) => {
+      navigateTo(next, lasting(nextParams));
+      show(next, nextParams);
+    },
+    [show],
+  );
+
+  useEffect(() => startHistory((next, nextParams) => show(next, lasting(nextParams))), [show]);
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-md p-6 pt-14">
+        <div className="fixed inset-x-0 top-0 h-12" data-tauri-drag-region />
+        <ErrorNote message={loadError} />
+      </div>
+    );
+  }
+  if (!settings || !warm) return null;
+
+  const page = (() => {
+    switch (route) {
+      case "overview":
+        return <Overview />;
+      case "transactions":
+        return <Transactions />;
+      case "contracts":
+        return <Contracts />;
+      case "wealth":
+        return <Wealth />;
+      case "settings":
+        return <SettingsPage />;
+    }
+  })();
+
   return (
-    <div className="relative isolate h-full overflow-y-auto">
-      <div className="sky" />
-      <main className="anim-page mx-auto w-full max-w-5xl px-4 pt-8 sm:px-6 sm:pt-12">
-        <PageHeader title="Midas" subtitle={t("Personal finance")} />
-      </main>
-    </div>
+    <AppContext.Provider value={{ route, params, go, settings, reloadSettings, theme, setTheme, openSearch: () => setPaletteOpen(true) }}>
+      <div className="relative isolate flex h-full flex-col">
+        <div className="sky" aria-hidden />
+        <header
+          className={cx(
+            "grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pr-2 md:grid-cols-[1fr_minmax(0,28rem)_1fr] md:gap-4 md:pl-0 touch:h-16 max-md:touch:pr-3",
+            IS_MAC ? "pl-24" : "pl-2 max-md:touch:pl-4",
+          )}
+          data-tauri-drag-region="deep"
+        >
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="glass flex h-8 w-full min-w-0 items-center gap-2 rounded-md border px-2.5 text-body text-fg/70 transition-colors duration-150 hover:text-fg md:col-start-2 touch:h-11 touch:gap-2.5 touch:rounded-lg touch:px-3.5"
+          >
+            <Search className="size-3.5 shrink-0 touch:size-4" />
+            <span className="truncate max-md:hidden">{t("Search or run an action…")}</span>
+            <span className="truncate md:hidden">{t("Search")}</span>
+            <kbd className="ml-auto hidden rounded border border-fg/15 px-1 text-2xs md:inline touch:hidden">{keys("⌘K", "Ctrl+K")}</kbd>
+          </button>
+          <div className="flex items-center justify-end gap-1 md:pr-2">
+            <PrivacyToggle />
+          </div>
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <aside className="rail mb-2 ml-2 hidden w-[224px] shrink-0 flex-col overflow-hidden rounded-[10px] border md:flex">
+            <nav className="flex flex-1 flex-col gap-0.5 px-2 pt-2" aria-label={t("Main navigation")}>
+              {NAV.filter((n) => n.route !== "settings").map((n) => (
+                <NavButton key={n.route} active={route === n.route} onClick={() => go(n.route)} icon={<n.icon className="size-4" />} label={n.label} />
+              ))}
+            </nav>
+            <div className="border-t border-line p-2">
+              <NavButton active={route === "settings"} onClick={() => go("settings")} icon={<SettingsIcon className="size-4" />} label={t("Settings")} />
+            </div>
+          </aside>
+
+          <main
+            ref={mainRef}
+            onScroll={(e) => e.currentTarget.toggleAttribute("data-scrolled", e.currentTarget.scrollTop > 0)}
+            className="content min-h-0 min-w-0 flex-1 overflow-y-scroll"
+          >
+            <div key={visit} className="anim-page mx-auto w-full max-w-[1240px] px-4 pt-2 pb-28 md:px-6 md:py-6">
+              {page}
+            </div>
+          </main>
+        </div>
+
+        <nav
+          aria-label={t("Main navigation")}
+          className="tabbar glass fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t px-1 pb-[env(safe-area-inset-bottom)] md:hidden"
+        >
+          {NAV.map((n) => {
+            const active = route === n.route;
+            return (
+              <button
+                key={n.route}
+                type="button"
+                onClick={() => (active ? mainRef.current?.scrollTo({ top: 0, behavior: "smooth" }) : go(n.route))}
+                aria-current={active ? "page" : undefined}
+                className={cx("group flex min-w-0 flex-col items-center gap-1 pt-2 pb-2 text-[11px] tracking-[-0.01em]", active ? "font-medium text-fg" : "text-fg/60")}
+              >
+                <span
+                  className={cx(
+                    "flex h-8 w-14 items-center justify-center rounded-full border transition-[background-color,border-color] duration-200 group-active:scale-95",
+                    active ? "nav-active" : "border-transparent",
+                  )}
+                >
+                  <n.icon className="size-5" strokeWidth={active ? 2 : 1.75} />
+                </span>
+                <span className="max-w-full truncate px-0.5">{n.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+    </AppContext.Provider>
   );
 }

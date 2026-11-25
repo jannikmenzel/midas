@@ -1,0 +1,425 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowLeftRight, Clock, Diff, Plus, Shapes, Upload, Wallet, X } from "lucide-react";
+import { api, errorMessage, type Transaction, type TransactionFilter, type TransactionKind } from "../lib/api";
+import { money, PERIODS, periodRange, type PeriodKey } from "../lib/format";
+import { useAsync, useDebounced, useQuery } from "../lib/hooks";
+import { queries } from "../lib/queries";
+import { locale, t } from "../lib/i18n";
+import { categoryOptions, translated } from "../lib/labels";
+import { dataChanged, useApp, useDataChanged } from "../lib/nav";
+import { useCompact } from "../lib/platform";
+import { useBackClose } from "../components/overlay";
+import { TransactionSheet, type TransactionTarget } from "../components/TransactionSheet";
+import { ImportDialog } from "../components/ImportDialog";
+import { DeleteButton } from "../components/DeleteButton";
+import {
+  Amount,
+  Button,
+  Card,
+  CategoryBadge,
+  CategoryDot,
+  Checkbox,
+  cx,
+  Empty,
+  ErrorNote,
+  IconButton,
+  Input,
+  MultiSelect,
+  PageHeader,
+  PickSelect,
+  Select,
+  Skeleton,
+  useToast,
+} from "../components/ui";
+
+const PAGE = 50;
+const NONE = "__none";
+
+function dayLabel(iso: string): string {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(locale(), { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" });
+}
+
+function useLongPress(onLongPress: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const fired = useRef(false);
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    fired,
+    handlers: {
+      onPointerDown: (e: React.PointerEvent) => {
+        fired.current = false;
+        start.current = { x: e.clientX, y: e.clientY };
+        cancel();
+        timer.current = setTimeout(() => {
+          fired.current = true;
+          onLongPress();
+        }, 450);
+      },
+      onPointerMove: (e: React.PointerEvent) => {
+        if (start.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 8) cancel();
+      },
+      onPointerUp: cancel,
+      onPointerCancel: cancel,
+      onPointerLeave: cancel,
+      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    },
+  };
+}
+
+function Row({
+  tx,
+  selected,
+  selecting,
+  compact,
+  onToggle,
+  onOpen,
+}: {
+  tx: Transaction;
+  selected: boolean;
+  selecting: boolean;
+  compact: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
+  const transfer = Boolean(tx.transfer_peer_id);
+  const title = tx.counterparty ?? tx.purpose ?? (transfer ? t("Transfer") : "–");
+  const tint = !transfer && tx.category_color ? tx.category_color : null;
+  const press = useLongPress(onToggle);
+  const picking = compact && selecting;
+  return (
+    <li
+      style={tint ? ({ "--tint": tint } as CSSProperties) : undefined}
+      className={cx(
+        "group flex items-center gap-3 border-b border-line px-3 py-2.5 last:border-0 md:px-4 touch:py-3",
+        tint
+          ? cx(
+              "hover:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)] active:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)]",
+              selected ? "bg-[color-mix(in_srgb,var(--tint)_13%,transparent)]" : "bg-[color-mix(in_srgb,var(--tint)_7%,transparent)]",
+            )
+          : cx("hover:bg-subtle active:bg-subtle", selected && "bg-subtle"),
+      )}
+    >
+      <span className="relative flex size-3.5 shrink-0 items-center justify-center touch:size-5">
+        <span className={cx("flex items-center justify-center transition-opacity md:group-hover:opacity-0", (selected || picking) && "opacity-0")}>
+          {transfer ? <ArrowLeftRight className="size-3 text-muted" /> : <CategoryDot color={tx.category_color} />}
+        </span>
+        <span
+          className={cx(
+            "absolute inset-0 items-center justify-center",
+            picking ? "pointer-events-none flex" : "hidden md:flex",
+            !selected && !picking && "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+          )}
+        >
+          <Checkbox checked={selected} onChange={onToggle} label={t("Select")} />
+        </span>
+      </span>
+      <button
+        type="button"
+        {...(compact ? press.handlers : {})}
+        onClick={() => {
+          if (press.fired.current) return void (press.fired.current = false);
+          if (picking) onToggle();
+          else onOpen();
+        }}
+        className="flex min-w-0 flex-1 touch-manipulation items-center gap-3 text-left"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-body">{title}</span>
+            {tx.status === "pending" && <Clock className="size-3 shrink-0 text-warn" aria-label={t("Pending")} />}
+          </span>
+          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted">
+            {transfer ? (
+              <span className="truncate">
+                {tx.amount_cents < 0 ? t("To {account}", { account: tx.transfer_account_name ?? "" }) : t("From {account}", { account: tx.transfer_account_name ?? "" })}
+              </span>
+            ) : tx.category_name ? (
+              <CategoryBadge color={tx.category_color}>{translated(tx.category_name, tx.category_builtin)}</CategoryBadge>
+            ) : (
+              <span className="text-warn">{t("Uncategorized")}</span>
+            )}
+          </span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5">
+          <Amount cents={tx.amount_cents} currency={tx.currency} className="text-body" />
+          <span className="max-w-28 truncate text-2xs text-muted">{tx.account_name}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function BulkBar({ ids, categories, onDone }: { ids: string[]; categories: ReturnType<typeof categoryOptions>; onDone: () => void }) {
+  const toast = useToast();
+  const run = async (p: Promise<unknown>) => {
+    try {
+      await p;
+      dataChanged();
+      onDone();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <div className="floating anim-pop fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 md:inset-x-4 md:bottom-6 md:left-[248px] touch:rounded-2xl touch:p-3">
+      <IconButton label={t("Clear selection")} onClick={onDone}>
+        <X className="size-4 touch:size-5" />
+      </IconButton>
+      <span className="mr-auto text-body font-medium">{t("{n} selected", { n: ids.length })}</span>
+      <PickSelect
+        value=""
+        placeholder={t("Set category…")}
+        options={categories.map((o) => (o.value ? o : { ...o, value: NONE }))}
+        onChange={(v) => run(api.bulkEdit({ ids, set_category: true, category_id: v === NONE ? null : v }))}
+        className="w-56 max-md:order-last max-md:w-full"
+      />
+      <DeleteButton onConfirm={() => run(api.deleteTransactions(ids))} />
+    </div>
+  );
+}
+
+export default function Transactions() {
+  const { params } = useApp();
+  const toast = useToast();
+  const compact = useCompact();
+  const more = useRef<HTMLDivElement>(null);
+  const [search, setSearch] = useState(params.search ?? "");
+  const showSearch = !compact || Boolean(search);
+  const [period, setPeriod] = useState<PeriodKey>((params.period as PeriodKey) ?? "all");
+  const [kinds, setKinds] = useState<TransactionKind[]>(params.direction === "in" || params.direction === "out" ? [params.direction] : []);
+  const [categoryIds, setCategoryIds] = useState<string[]>(params.uncategorized === "1" ? [NONE] : params.category ? [params.category] : []);
+  const [accountIds, setAccountIds] = useState<string[]>(params.account ? [params.account] : []);
+  const [limit, setLimit] = useState(PAGE);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sheet, setSheet] = useState<TransactionTarget>(params.new === "1" ? { new: true } : null);
+  const [importing, setImporting] = useState(params.import === "1");
+  const debounced = useDebounced(search);
+
+  const range = period === "all" ? null : periodRange(period);
+  const filter: TransactionFilter = {
+    search: debounced,
+    account_ids: accountIds,
+    category_ids: categoryIds.filter((c) => c !== NONE),
+    uncategorized: categoryIds.includes(NONE),
+    from: range?.from,
+    to: range?.to,
+    kinds: kinds.length ? kinds : ["in", "out"],
+    contract_id: params.contract,
+    limit,
+  };
+  const filterKey = JSON.stringify({ ...filter, limit: 0 });
+  useEffect(() => {
+    setSelected(new Set());
+    setLimit(PAGE);
+  }, [filterKey]);
+
+  const page = useAsync(() => api.listTransactions(filter), [JSON.stringify(filter)], `transactions:${JSON.stringify(filter)}`);
+  const accounts = useQuery(queries.accounts());
+  const categories = useQuery(queries.categories());
+
+  useDataChanged(() => {
+    page.reload();
+    accounts.reload();
+  });
+
+  const items = page.data?.items ?? [];
+  useEffect(() => {
+    if (!params.open) return;
+    api
+      .getTransaction(params.open)
+      .then(setSheet)
+      .catch((e) => toast.error(errorMessage(e)));
+  }, [params.open]);
+  const groups = useMemo(() => {
+    const out: { day: string; items: Transaction[]; sum: number }[] = [];
+    for (const tx of items) {
+      const last = out[out.length - 1];
+      if (last && last.day === tx.date) {
+        last.items.push(tx);
+        last.sum += tx.amount_cents;
+      } else out.push({ day: tx.date, items: [tx], sum: tx.amount_cents });
+    }
+    return out;
+  }, [items]);
+
+  useBackClose(compact && selected.size > 0, () => setSelected(new Set()));
+
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const accountList = accounts.data ?? [];
+  const categoryList = categories.data ?? [];
+  const extra = categoryIds.length + accountIds.length;
+  const hasAny = accountList.some((a) => a.transaction_count > 0);
+  const active = Boolean(debounced || period !== "all" || kinds.length || extra || params.contract);
+  const filteredData = useRef(active);
+  const shownData = useRef(page.data);
+  if (page.data !== shownData.current) {
+    shownData.current = page.data;
+    filteredData.current = active;
+  }
+  const reset = () => {
+    setSearch("");
+    setPeriod("all");
+    setKinds([]);
+    setCategoryIds([]);
+    setAccountIds([]);
+  };
+  const d = page.data;
+  const hasMore = Boolean(d && d.total_count > items.length);
+
+  useEffect(() => {
+    const el = more.current;
+    if (!el || !hasMore || page.loading || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([entry]) => entry.isIntersecting && setLimit((l) => l + PAGE), { rootMargin: "400px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, page.loading]);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title={t("Transactions")}
+        subtitle={t("Everything that comes in and goes out, sorted by category.")}
+        actions={
+          <Button icon={<Upload className="size-3.5" />} onClick={() => setImporting(true)} disabled={!accountList.length} className="max-md:hidden">
+            {t("Import")}
+          </Button>
+        }
+        primary={{
+          label: t("New transaction"),
+          icon: <Plus className="size-3.5" />,
+          onClick: () => setSheet({ new: true }),
+          disabled: !accountList.length,
+        }}
+      />
+
+      <div className="flex flex-wrap items-center gap-2 max-md:gap-x-1">
+        {showSearch && (
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search…")} enterKeyHint="search" className="w-full sm:w-auto sm:min-w-48 sm:flex-1" />
+        )}
+        <Select value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label={t("Period")}>
+          {PERIODS.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.label}
+            </option>
+          ))}
+        </Select>
+        <MultiSelect
+          label={t("Type")}
+          icon={<Diff className="size-4" />}
+          options={[
+            { value: "in", label: t("Income") },
+            { value: "out", label: t("Expenses") },
+            { value: "transfer", label: t("Transfers") },
+          ]}
+          value={kinds}
+          onChange={(v) => setKinds(v as TransactionKind[])}
+        />
+        <MultiSelect
+          label={t("Categories")}
+          icon={<Shapes className="size-4" />}
+          options={[{ value: NONE, label: t("Uncategorized") }, ...categoryOptions(categoryList).map((o) => ({ value: o.value, label: o.label }))]}
+          value={categoryIds}
+          onChange={setCategoryIds}
+        />
+        {accountList.length > 1 && (
+          <MultiSelect
+            label={t("Accounts")}
+            icon={<Wallet className="size-4" />}
+            options={accountList.map((a) => ({ value: a.id, label: a.name, count: a.transaction_count }))}
+            value={accountIds}
+            onChange={setAccountIds}
+          />
+        )}
+        <IconButton
+          label={t("Reset filters")}
+          onClick={reset}
+          aria-hidden={!active}
+          tabIndex={active ? undefined : -1}
+          className={cx("size-8 text-fg/70 hover:bg-hover hover:text-fg touch:size-11", !active && "invisible max-md:hidden")}
+        >
+          <X className="size-4" />
+        </IconButton>
+      </div>
+
+      {selected.size > 0 && (
+        <BulkBar
+          ids={[...selected]}
+          categories={categoryOptions(categoryList, undefined, t("Uncategorized"))}
+          onDone={() => setSelected(new Set())}
+        />
+      )}
+
+      <Card>
+        {page.error && (
+          <div className="p-4">
+            <ErrorNote message={page.error} />
+          </div>
+        )}
+        {page.loading && !d ? (
+          <Skeleton rows={8} />
+        ) : items.length === 0 ? (
+          <Empty
+            title={filteredData.current || hasAny ? t("No results") : t("No transactions yet")}
+            text={filteredData.current || hasAny ? t("Adjust your search or filters.") : t("Add one by hand or import a CSV export from your bank.")}
+          />
+        ) : (
+          <div>
+            {d && (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-3 py-2.5 text-xs text-muted md:px-4">
+                <span>{t("{n} transactions", { n: d.total_count })}</span>
+                <span className="tabular flex gap-3">
+                  <span className="text-pos">{money(d.income_cents, "EUR", { sign: true })}</span>
+                  <span>{money(-d.expense_cents)}</span>
+                </span>
+              </div>
+            )}
+            {groups.map((g) => (
+              <section key={g.day}>
+                <header className="sticky top-0 z-[1] flex items-center justify-between border-b border-line bg-subtle px-3 py-1.5 text-xs text-muted md:px-4 touch:py-2">
+                  <span>{dayLabel(g.day)}</span>
+                  <span className="tabular">{money(g.sum, "EUR", { sign: true })}</span>
+                </header>
+                <ul>
+                  {g.items.map((tx) => (
+                    <Row
+                      key={tx.id}
+                      tx={tx}
+                      selected={selected.has(tx.id)}
+                      selecting={selected.size > 0}
+                      compact={compact}
+                      onToggle={() => toggle(tx.id)}
+                      onOpen={() => setSheet(tx)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+            {d && d.total_count > items.length && (
+              <div ref={more} className="flex justify-center border-t border-line p-3">
+                <Button onClick={() => setLimit((l) => l + PAGE)} loading={page.loading} className="max-md:w-full">
+                  {t("Show more ({n} left)", { n: d.total_count - items.length })}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {selected.size > 0 && <div aria-hidden className="h-16 max-md:h-24" />}
+
+      <TransactionSheet target={sheet} accounts={accountList} categories={categoryList} onClose={() => setSheet(null)} />
+      <ImportDialog open={importing} onClose={() => setImporting(false)} accounts={accountList} />
+    </div>
+  );
+}

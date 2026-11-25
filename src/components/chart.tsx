@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { money } from "../lib/format";
+import { locale } from "../lib/i18n";
+import { isMasked, MASK } from "../lib/privacy";
 
 export const PAD = { top: 8, right: 8, bottom: 22, left: 64 };
 
@@ -40,6 +42,7 @@ export function useWidth<T extends HTMLElement>() {
     if (!el) return;
     const measure = (w: number) => w > 0 && setWidth(Math.floor(w));
     measure(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(([entry]) => measure(entry.contentRect.width));
     ro.observe(el);
     return () => ro.disconnect();
@@ -47,14 +50,23 @@ export function useWidth<T extends HTMLElement>() {
   return [ref, width] as const;
 }
 
-export function YGrid({ ticks, y, width, currency }: { ticks: number[]; y: (v: number) => number; width: number; currency: string }) {
+export const COMPACT_PAD = { ...PAD, left: 38 };
+
+export function shortAmount(cents: number): string {
+  if (isMasked()) return MASK;
+  const value = cents / 100;
+  const [n, unit] = Math.abs(value) >= 1e6 ? [value / 1e6, "M"] : Math.abs(value) >= 1000 ? [value / 1000, "k"] : [value, ""];
+  return `${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(n)}${unit}`;
+}
+
+export function YGrid({ ticks, y, width, currency, pad = PAD, short = false }: { ticks: number[]; y: (v: number) => number; width: number; currency: string; pad?: typeof PAD; short?: boolean }) {
   return (
     <>
       {ticks.map((t) => (
         <g key={t}>
-          <line x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeDasharray={t === 0 ? undefined : "2 3"} />
-          <text x={PAD.left - 10} y={y(t)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)" className="tabular">
-            {money(t, currency, { compact: true })}
+          <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeDasharray={t === 0 ? undefined : "2 3"} />
+          <text x={pad.left - 10} y={y(t)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--muted)" className="tabular">
+            {short ? shortAmount(t) : money(t, currency, { compact: true })}
           </text>
         </g>
       ))}

@@ -6,17 +6,20 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type InputHTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock } from "lucide-react";
-import { date as formatDate } from "../lib/format";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { compactIban, date as formatDate, iban } from "../lib/format";
 import { lang, locale, t } from "../lib/i18n";
+import { isTouch, useCompact } from "../lib/platform";
 
-import { CategoryDot, cx, fieldWidth, FIELD } from "./ui-base";
+import { BottomSheet } from "./overlay";
+import { CategoryDot, cx, fieldWidth, FIELD, Input } from "./ui-base";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const isoOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -29,14 +32,20 @@ function parseDate(text: string): string | null {
   return y && date.getMonth() === mo - 1 && date.getDate() === d ? isoOf(date) : null;
 }
 
-function useFloatingPanel(height: number, width: number) {
+export function useFloatingPanel(height: number, width: number, title?: string) {
   const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number } | null>(null);
   const anchor = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
+  const compact = useCompact();
+  const [heading, setHeading] = useState(title);
   const open = pos !== null;
 
   const show = () => {
     if (!anchor.current) return;
+    if (compact) {
+      setHeading(title ?? anchor.current.closest("label")?.querySelector("span")?.textContent ?? undefined);
+      return setPos({ left: 0, width: 0 });
+    }
     const r = anchor.current.getBoundingClientRect();
     const w = Math.max(width, r.width);
     const alignRight = r.left + r.width / 2 > window.innerWidth / 2;
@@ -47,7 +56,7 @@ function useFloatingPanel(height: number, width: number) {
   const hide = () => setPos(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || compact) return;
     const onDown = (e: MouseEvent) => {
       if (!anchor.current?.contains(e.target as Node) && !popup.current?.contains(e.target as Node)) hide();
     };
@@ -65,9 +74,14 @@ function useFloatingPanel(height: number, width: number) {
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [open]);
+  }, [open, compact]);
 
   const panel = (children: ReactNode, className?: string) =>
+    compact ? (
+      <BottomSheet open={open} onClose={hide} title={heading} panelRef={popup} layer="z-[100]" bodyClassName={cx("flex flex-col", className)}>
+        {children}
+      </BottomSheet>
+    ) : (
     pos &&
     createPortal(
       <div
@@ -79,9 +93,10 @@ function useFloatingPanel(height: number, width: number) {
         {children}
       </div>,
       document.body,
+    )
     );
 
-  return { open, show, hide, anchor, panel };
+  return { open, show, hide, anchor, panel, compact };
 }
 
 export function DateInput({
@@ -103,7 +118,9 @@ export function DateInput({
 }) {
   const [text, setText] = useState(value ? formatDate(value) : "");
   const [month, setMonth] = useState(() => (value ? new Date(`${value.slice(0, 7)}-01T00:00`) : new Date()));
-  const popover = useFloatingPanel(360, 320);
+  const popover = useFloatingPanel(360, 320, ariaLabel);
+  const touch = isTouch();
+  const swipe = useRef<number | null>(null);
 
   useEffect(() => setText(value ? formatDate(value) : ""), [value]);
 
@@ -134,12 +151,15 @@ export function DateInput({
   return (
     <div ref={popover.anchor} className={cx("relative", fieldWidth(className), className)}>
       <input
-        className={cx(FIELD, "h-8 w-full pr-8")}
+        className={cx(FIELD, "h-8 w-full pr-8 touch:h-11 touch:cursor-pointer")}
         value={text}
         placeholder={lang() === "de" ? "TT.MM.JJJJ" : "DD/MM/YYYY"}
         aria-label={ariaLabel}
+        aria-haspopup="dialog"
         disabled={disabled}
-        autoFocus={autoFocus}
+        autoFocus={autoFocus && !touch}
+        readOnly={touch}
+        inputMode={touch ? "none" : undefined}
         onChange={(e) => setText(e.target.value)}
         onFocus={show}
         onClick={() => !popover.open && show()}
@@ -151,21 +171,29 @@ export function DateInput({
           }
         }}
       />
-      <CalendarDays className="pointer-events-none absolute top-2 right-2.5 size-4 text-muted" />
+      <CalendarDays className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted" />
       {popover.panel(
         <>
             <div className="mb-2 flex items-center justify-between">
-              <button type="button" onClick={() => shift(-1)} aria-label={t("Previous month")} className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-fg">
-                <ChevronLeft className="size-4" />
+              <button type="button" onClick={() => shift(-1)} aria-label={t("Previous month")} className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-fg touch:p-3">
+                <ChevronLeft className="size-4 touch:size-5" />
               </button>
               <span className="text-sm font-medium">{month.toLocaleDateString(locale(), { month: "long", year: "numeric" })}</span>
-              <button type="button" onClick={() => shift(1)} aria-label={t("Next month")} className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-fg">
-                <ChevronRight className="size-4" />
+              <button type="button" onClick={() => shift(1)} aria-label={t("Next month")} className="rounded-md p-1.5 text-muted hover:bg-subtle hover:text-fg touch:p-3">
+                <ChevronRight className="size-4 touch:size-5" />
               </button>
             </div>
-            <div className="grid grid-cols-7 gap-0.5 text-center">
+            <div
+              className="grid touch-pan-y grid-cols-7 gap-0.5 text-center"
+              onPointerDown={(e) => (swipe.current = e.pointerType === "touch" ? e.clientX : null)}
+              onPointerUp={(e) => {
+                const dx = swipe.current === null ? 0 : e.clientX - swipe.current;
+                swipe.current = null;
+                if (Math.abs(dx) > 48) shift(dx < 0 ? 1 : -1);
+              }}
+            >
               {weekdays.map((w) => (
-                <div key={w} className="pb-1 text-[11px] text-muted">
+                <div key={w} className="pb-1 text-2xs text-muted">
                   {w}
                 </div>
               ))}
@@ -180,7 +208,7 @@ export function DateInput({
                     disabled={blocked}
                     onClick={() => pick(iso)}
                     className={cx(
-                      "tabular-nums h-10 rounded-md text-[13px]",
+                      "tabular-nums h-10 rounded-md text-body touch:h-12 touch:rounded-full",
                       iso === value ? "bg-accent font-medium text-accent-fg" : "hover:bg-subtle",
                       iso === today && iso !== value && "font-semibold ring-1 ring-line ring-inset",
                       outside && iso !== value && "text-muted",
@@ -193,206 +221,17 @@ export function DateInput({
               })}
             </div>
             <div className="mt-2 flex justify-between border-t border-line pt-2">
-              <button type="button" onClick={() => pick(today)} disabled={!!min && today < min} className="rounded-md px-2 py-1 text-xs hover:bg-subtle disabled:opacity-40">
+              <button type="button" onClick={() => pick(today)} disabled={!!min && today < min} className="rounded-md px-2 py-1 text-xs hover:bg-subtle disabled:opacity-40 touch:px-4 touch:py-3 touch:font-medium">
                 {t("Today")}
               </button>
               {value && (
-                <button type="button" onClick={() => pick("")} className="rounded-md px-2 py-1 text-xs text-muted hover:bg-subtle hover:text-fg">
+                <button type="button" onClick={() => pick("")} className="rounded-md px-2 py-1 text-xs text-muted hover:bg-subtle hover:text-fg touch:px-4 touch:py-3">
                   {t("Clear")}
                 </button>
               )}
             </div>
         </>,
         "p-3",
-      )}
-    </div>
-  );
-}
-
-function parseTime(text: string): string | null {
-  const m = text.trim().match(/^(\d{1,2})(?:[:.]?(\d{2}))?$/);
-  if (!m) return null;
-  const [h, min] = [+m[1], +(m[2] ?? 0)];
-  return h < 24 && min < 60 ? `${pad(h)}:${pad(min)}` : null;
-}
-
-const TIME_SLOTS = Array.from({ length: 96 }, (_, i) => `${pad(Math.floor(i / 4))}:${pad((i % 4) * 15)}`);
-
-function TimeInput({
-  value,
-  onChange,
-  disabled,
-  className,
-  "aria-label": ariaLabel,
-}: {
-  value: string;
-  onChange: (hhmm: string) => void;
-  disabled?: boolean;
-  className?: string;
-  "aria-label"?: string;
-}) {
-  const [text, setText] = useState(value);
-  const popover = useFloatingPanel(280, 120);
-  const list = useRef<HTMLUListElement>(null);
-
-  useEffect(() => setText(value), [value]);
-  useEffect(() => {
-    if (!popover.open) return;
-    const near = TIME_SLOTS.findIndex((s) => s >= (value || "08:00"));
-    list.current?.children[Math.max(0, near)]?.scrollIntoView({ block: "center" });
-  }, [popover.open]);
-
-  const commit = () => {
-    const hhmm = parseTime(text);
-    if (hhmm && hhmm !== value) onChange(hhmm);
-    else setText(value);
-  };
-  const pick = (hhmm: string) => {
-    onChange(hhmm);
-    popover.hide();
-  };
-
-  return (
-    <div ref={popover.anchor} className={cx("relative", fieldWidth(className), className)}>
-      <input
-        className={cx(FIELD, "tabular-nums h-8 w-full pr-8")}
-        value={text}
-        placeholder="HH:MM"
-        aria-label={ariaLabel}
-        disabled={disabled}
-        onChange={(e) => setText(e.target.value)}
-        onFocus={() => !disabled && popover.show()}
-        onClick={() => !disabled && !popover.open && popover.show()}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            commit();
-            popover.hide();
-          }
-        }}
-      />
-      <Clock className="pointer-events-none absolute top-2 right-2.5 size-4 text-muted" />
-      {popover.panel(
-        <ul ref={list} className="max-h-[17rem] min-h-0 flex-1 overflow-y-auto p-1">
-          {TIME_SLOTS.map((s) => (
-            <li key={s}>
-              <button
-                type="button"
-                onClick={() => pick(s)}
-                className={cx("tabular-nums w-full rounded-md px-2.5 py-1.5 text-left text-[13px]", s === value ? "bg-accent font-medium text-accent-fg" : "hover:bg-subtle")}
-              >
-                {s}
-              </button>
-            </li>
-          ))}
-        </ul>,
-      )}
-    </div>
-  );
-}
-
-export function DateTimeInput({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) {
-  const [date, hhmm = ""] = value ? value.split("T") : ["", ""];
-  return (
-    <div className="flex gap-2">
-      <DateInput value={date} onChange={(d) => onChange(d ? `${d}T${hhmm || "00:00"}` : "")} disabled={disabled} className="min-w-0 flex-1" aria-label={t("Date")} />
-      <TimeInput value={hhmm} onChange={(h) => onChange(`${date || isoOf(new Date())}T${h}`)} disabled={disabled} className="w-24" aria-label={t("Time")} />
-    </div>
-  );
-}
-
-export interface Suggestion<T> {
-  key: string;
-  label: string;
-  sub?: string;
-  data: T;
-}
-
-export function AutocompleteInput<T>({
-  value,
-  onChange,
-  suggest,
-  onPick,
-  className,
-  inputClassName,
-  "aria-label": ariaLabel,
-}: {
-  value: string;
-  onChange: (text: string) => void;
-  suggest: (query: string) => Promise<Suggestion<T>[]>;
-  onPick: (item: T) => void;
-  className?: string;
-  inputClassName?: string;
-  "aria-label"?: string;
-}) {
-  const popover = useFloatingPanel(320, 300);
-  const [items, setItems] = useState<Suggestion<T>[]>([]);
-  const [active, setActive] = useState(0);
-  const [typed, setTyped] = useState(false);
-  const run = useRef(0);
-
-  useEffect(() => {
-    if (!typed) return;
-    const id = ++run.current;
-    const timer = setTimeout(() => {
-      suggest(value)
-        .then((found) => {
-          if (id !== run.current) return;
-          setItems(found);
-          setActive(0);
-          if (found.length) popover.show();
-          else popover.hide();
-        })
-        .catch(() => popover.hide());
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [value, typed]);
-
-  const pick = (item: Suggestion<T>) => {
-    onPick(item.data);
-    setTyped(false);
-    popover.hide();
-  };
-
-  return (
-    <div ref={popover.anchor} className={cx("relative", fieldWidth(className), className)}>
-      <input
-        className={cx(FIELD, "h-8 w-full", inputClassName)}
-        value={value}
-        aria-label={ariaLabel}
-        autoComplete="off"
-        onChange={(e) => {
-          setTyped(true);
-          onChange(e.target.value);
-        }}
-        onBlur={() => popover.hide()}
-        onKeyDown={(e) => {
-          if (!popover.open) return;
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            setActive(Math.max(0, Math.min(items.length - 1, active + (e.key === "ArrowDown" ? 1 : -1))));
-          } else if (e.key === "Enter" && items[active]) {
-            e.preventDefault();
-            pick(items[active]);
-          }
-        }}
-      />
-      {popover.panel(
-        <ul role="listbox" className="min-h-0 flex-1 overflow-y-auto p-1">
-          {items.map((it, i) => (
-            <li key={it.key} role="option" aria-selected={i === active}>
-              <button
-                type="button"
-                onClick={() => pick(it)}
-                onMouseEnter={() => setActive(i)}
-                className={cx("flex w-full flex-col rounded-md px-2.5 py-2 text-left", i === active && "bg-subtle")}
-              >
-                <span className="truncate text-[13px]">{it.label}</span>
-                {it.sub && <span className="truncate text-xs text-muted">{it.sub}</span>}
-              </button>
-            </li>
-          ))}
-        </ul>,
       )}
     </div>
   );
@@ -422,7 +261,7 @@ export function PickSelect({
   className?: string;
   "aria-label"?: string;
 }) {
-  const popover = useFloatingPanel(Math.min(360, options.length * 44 + 56), 280);
+  const popover = useFloatingPanel(Math.min(360, options.length * 44 + 56), 280, ariaLabel ?? placeholder);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const list = useRef<HTMLUListElement>(null);
@@ -472,7 +311,7 @@ export function PickSelect({
         aria-expanded={popover.open}
         onClick={() => (popover.open ? popover.hide() : open())}
         onKeyDown={onKey}
-        className={cx(FIELD, "flex w-full items-center gap-2 pr-8 text-left", !own.some((c) => c.startsWith("h-")) && "h-8", popover.open && "border-muted", ...own)}
+        className={cx(FIELD, "flex w-full items-center gap-2 pr-8 text-left", !own.some((c) => c.startsWith("h-")) && "h-8 touch:h-11", popover.open && "border-muted", ...own)}
       >
         {selected?.color && <CategoryDot color={selected.color} />}
         <span className={cx("truncate", !selected && "text-muted")}>{selected?.label ?? placeholder ?? ""}</span>
@@ -483,7 +322,8 @@ export function PickSelect({
           {filter && (
             <div className="border-b border-line p-2">
               <input
-                autoFocus
+                autoFocus={!popover.compact}
+                enterKeyHint="search"
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
@@ -491,23 +331,23 @@ export function PickSelect({
                 }}
                 onKeyDown={onKey}
                 placeholder={t("Search…")}
-                className={cx(FIELD, "h-8 w-full")}
+                className={cx(FIELD, "h-8 w-full touch:h-11")}
               />
             </div>
           )}
-          <ul ref={list} role="listbox" className="max-h-80 min-h-0 flex-1 overflow-y-auto p-1">
-            {shown.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">{t("No results")}</li>}
+          <ul ref={list} role="listbox" className="min-h-0 flex-1 overflow-y-auto p-1 md:max-h-80 touch:px-2">
+            {shown.length === 0 && <li className="px-3 py-2 text-body text-muted">{t("No results")}</li>}
             {shown.map((o, i) => (
               <li key={o.value} role="option" aria-selected={o.value === value}>
                 <button
                   type="button"
                   onClick={() => pick(o.value)}
                   onMouseEnter={() => setActive(i)}
-                  className={cx("flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left", i === active && "bg-subtle")}
+                  className={cx("flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left touch:min-h-12 touch:gap-3 touch:rounded-lg touch:px-3", i === active && !popover.compact && "bg-subtle", popover.compact && "active:bg-subtle")}
                 >
                   {o.color !== undefined && <CategoryDot color={o.color} className="size-2.5" />}
                   <span className="min-w-0 flex-1">
-                    <span className={cx("block truncate text-[13px]", o.value === value && "font-medium")}>{o.label}</span>
+                    <span className={cx("block truncate text-body", o.value === value && "font-medium")}>{o.label}</span>
                     {o.description && <span className="block truncate text-xs text-muted">{o.description}</span>}
                   </span>
                   {o.value === value && <Check className="size-4 shrink-0 text-fg" />}
@@ -519,6 +359,21 @@ export function PickSelect({
       )}
     </div>
   );
+}
+
+export function IbanInput({ value, onChange, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: string; onChange: (compact: string) => void }) {
+  const change = (e: ChangeEvent<HTMLInputElement>) => {
+    const el = e.target;
+    const before = compactIban(el.value.slice(0, el.selectionStart ?? el.value.length)).length;
+    const next = iban(el.value);
+    onChange(compactIban(next));
+    let pos = 0;
+    for (let seen = 0; pos < next.length && seen < before; pos++) if (next[pos] !== " ") seen++;
+    requestAnimationFrame(() => {
+      if (document.activeElement === el) el.setSelectionRange(pos, pos);
+    });
+  };
+  return <Input {...rest} value={iban(value)} onChange={change} autoCapitalize="characters" autoComplete="off" spellCheck={false} />;
 }
 
 export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {

@@ -3,22 +3,26 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, CheckCircle2, ChevronDown, Info, MoreHorizontal, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff, X } from "lucide-react";
 import { errorMessage } from "../lib/api";
 import { money } from "../lib/format";
 import { t } from "../lib/i18n";
+import { isTouch, keys, useCompact } from "../lib/platform";
+import { usePrivacy } from "../lib/privacy";
 
-import { Button, cx, FIELD, IconButton, Input } from "./ui-base";
+import { BottomSheet, useBackClose, useEscape, useFrozen, usePresence } from "./overlay";
+import { Button, cx, IconButton } from "./ui-base";
+import { useFloatingPanel } from "./ui-fields";
 
 export { Button, CategoryDot, cx, IconButton, Input } from "./ui-base";
-export { AutocompleteInput, CurrencySelect, DateInput, DateTimeInput, PickSelect, Select, Textarea, type PickOption, type Suggestion } from "./ui-fields";
+export { CurrencySelect, DateInput, IbanInput, PickSelect, Select, Textarea, type PickOption } from "./ui-fields";
+export { usePresence, type PresenceState } from "./overlay";
 
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -27,15 +31,6 @@ export function Field({ label, hint, children, className }: { label: string; hin
       {children}
       {hint && <span className="text-xs text-muted">{hint}</span>}
     </label>
-  );
-}
-
-export function PercentInput({ value, onChange }: { value: string | number; onChange: (value: string) => void }) {
-  return (
-    <div className="relative">
-      <Input type="number" min={0} max={100} value={value} className="w-full pr-7 tabular-nums text-right" onChange={(e) => onChange(e.target.value)} />
-      <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs text-muted">%</span>
-    </div>
   );
 }
 
@@ -52,7 +47,7 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
   return (
     <label className="flex cursor-pointer items-start justify-between gap-4">
       <span className="flex flex-col">
-        <span className="text-[13px]">{label}</span>
+        <span className="text-body">{label}</span>
         {hint && <span className="text-xs text-muted">{hint}</span>}
       </span>
       <button
@@ -60,9 +55,14 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={cx("relative mt-0.5 h-5 w-9 shrink-0 rounded-full shadow-[inset_0_1px_2px_rgb(0_0_0/0.18)] transition-colors", checked ? "bg-accent" : "bg-line")}
+        className={cx("relative mt-0.5 h-5 w-9 shrink-0 rounded-full shadow-[inset_0_1px_2px_rgb(0_0_0/0.18)] transition-colors touch:h-7 touch:w-12", checked ? "bg-accent" : "bg-line")}
       >
-        <span className={cx("absolute top-0.5 size-4 rounded-full shadow-[var(--raised-shadow)] transition-all", checked ? "raised left-[18px] bg-panel" : "left-0.5 bg-thumb-off")} />
+        <span
+          className={cx(
+            "absolute top-0.5 size-4 rounded-full shadow-[var(--raised-shadow)] transition-all touch:size-6",
+            checked ? "raised left-[18px] bg-panel touch:left-[22px]" : "left-0.5 bg-thumb-off",
+          )}
+        />
       </button>
     </label>
   );
@@ -76,79 +76,8 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
       checked={checked}
       onChange={(e) => onChange(e.target.checked)}
       onClick={(e) => e.stopPropagation()}
-      className="size-3.5 cursor-pointer accent-[var(--accent)]"
+      className="size-3.5 cursor-pointer accent-[var(--accent)] touch:size-5"
     />
-  );
-}
-
-function usePopover() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  return { open, setOpen, ref };
-}
-
-type MenuItem = { label: string; icon?: ReactNode; onClick: () => void; danger?: boolean };
-
-export function ActionMenu({
-  items,
-  label = t("More"),
-}: {
-  items: (MenuItem | false | null | undefined)[];
-  label?: string;
-}) {
-  const { open, setOpen, ref } = usePopover();
-  const visible = items.filter((i): i is MenuItem => Boolean(i));
-  if (!visible.length) return null;
-  return (
-    <div ref={ref} className="relative">
-      <Button size="sm" icon={<MoreHorizontal className="size-3.5" />} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {label}
-      </Button>
-      {open && (
-        <div role="menu" className="floating anim-pop absolute top-8 right-0 z-30 min-w-52 overflow-hidden rounded-lg border border-line bg-panel py-1">
-          {visible.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                item.onClick();
-              }}
-              className={cx("flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-subtle", item.danger ? "text-neg" : "text-fg")}
-            >
-              <span className={cx("inline-flex size-3.5 shrink-0 items-center justify-center", !item.danger && "text-muted")}>{item.icon}</span>
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function InfoDialog({ title, children, label = t("Info") }: { title: string; children: ReactNode; label?: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <IconButton label={label} onClick={() => setOpen(true)}>
-        <Info className="size-3.5" />
-      </IconButton>
-      <Dialog open={open} onClose={() => setOpen(false)} title={title} wide>
-        <div className="flex flex-col gap-3 text-[13px] leading-relaxed text-muted">{children}</div>
-      </Dialog>
-    </>
   );
 }
 
@@ -156,60 +85,60 @@ export function MultiSelect({
   options,
   value,
   onChange,
-  allLabel,
-  pluralLabel,
+  label,
   icon,
-  className,
 }: {
   options: { value: string; label: string; count?: number }[];
   value: string[];
   onChange: (v: string[]) => void;
-  allLabel: string;
-  pluralLabel: string;
-  icon?: ReactNode;
-  className?: string;
+  label: string;
+  icon: ReactNode;
 }) {
-  const { open, setOpen, ref } = usePopover();
+  const popover = useFloatingPanel(Math.min(360, options.length * 36 + 80), 288, label);
   const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
-  const summary =
-    value.length === 0 ? allLabel : value.length === 1 ? (options.find((o) => o.value === value[0])?.label ?? allLabel) : `${value.length} ${pluralLabel}`;
 
   return (
-    <div ref={ref} className={cx("relative", className)}>
+    <div ref={popover.anchor} className="relative">
       <button
         type="button"
         aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className={cx(FIELD, "flex h-8 w-full items-center gap-1.5 text-left", value.length > 0 && "border-muted")}
+        aria-expanded={popover.open}
+        aria-label={label}
+        title={value.length ? `${label} (${value.length})` : label}
+        onClick={() => (popover.open ? popover.hide() : popover.show())}
+        className={cx(
+          "relative inline-flex size-8 items-center justify-center rounded-md hover:bg-hover hover:text-fg touch:size-11 touch:rounded-lg",
+          value.length > 0 || popover.open ? "bg-hover text-fg" : "text-fg/70",
+        )}
       >
-        {icon && <span className="shrink-0 text-muted">{icon}</span>}
-        <span className="min-w-0 flex-1 truncate">{summary}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted" />
+        {icon}
+        {value.length > 0 && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-fg touch:top-2 touch:right-2" />}
       </button>
-      {open && (
-        <div className="floating anim-pop absolute top-9 left-0 z-30 w-80 max-w-[90vw] overflow-hidden rounded-lg border border-line bg-panel">
-          <ul role="listbox" aria-multiselectable className="max-h-72 overflow-y-auto py-1">
+      {popover.panel(
+        <>
+          {!popover.compact && <div className="px-3 pt-2 pb-1 text-2xs font-medium tracking-wide text-muted uppercase">{label}</div>}
+          <ul role="listbox" aria-label={label} aria-multiselectable className="min-h-0 flex-1 overflow-y-auto py-1 md:max-h-72">
+            {options.length === 0 && <li className="px-3 py-2 text-body text-muted">{t("No results")}</li>}
             {options.map((o) => (
               <li key={o.value}>
-                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13px] hover:bg-subtle">
+                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-body hover:bg-subtle touch:gap-3.5 touch:px-4 touch:py-3">
                   <Checkbox checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
                   <span className="min-w-0 flex-1 truncate" title={o.label}>
                     {o.label}
                   </span>
-                  {o.count !== undefined && <span className="tabular text-[11px] text-muted">{o.count}</span>}
+                  {o.count !== undefined && <span className="tabular text-2xs text-muted">{o.count}</span>}
                 </label>
               </li>
             ))}
           </ul>
           {value.length > 0 && (
-            <div className="border-t border-line px-3 py-1.5">
-              <button type="button" onClick={() => onChange([])} className="text-xs text-muted hover:text-fg">
+            <div className="border-t border-line px-3 py-1.5 touch:px-4 touch:py-2">
+              <button type="button" onClick={() => onChange([])} className="text-xs text-muted hover:text-fg touch:py-2">
                 {t("Clear selection")}
               </button>
             </div>
           )}
-        </div>
+        </>,
       )}
     </div>
   );
@@ -226,7 +155,7 @@ const TONES: Record<Tone, string> = {
 };
 
 export function Badge({ tone = "neutral", children, className, style }: { tone?: Tone; children: ReactNode; className?: string; style?: CSSProperties }) {
-  return <span className={cx("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap", TONES[tone], className)} style={style}>{children}</span>;
+  return <span className={cx("inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap", TONES[tone], className)} style={style}>{children}</span>;
 }
 
 export function CategoryBadge({ color, children, className }: { color: string | null | undefined; children: ReactNode; className?: string }) {
@@ -274,26 +203,22 @@ export function AnimatedMoney({ cents, currency = "EUR", duration = 600, classNa
   );
 }
 
-export function Card({ children, className, title, actions }: { children: ReactNode; className?: string; title?: string; actions?: ReactNode }) {
+export function Card({ children, className, title, meta, actions }: { children: ReactNode; className?: string; title?: string; meta?: ReactNode; actions?: ReactNode }) {
   return (
     <section className={cx("surface rounded-[10px] border border-line bg-panel", className)}>
       {(title || actions) && (
         <header className="flex h-11 items-center justify-between gap-2 border-b border-line px-4">
-          {title && <h2 className="text-[13px] font-medium">{title}</h2>}
+          {title && (
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h2 className="text-body font-medium">{title}</h2>
+              {meta}
+            </div>
+          )}
           {actions}
         </header>
       )}
       {children}
     </section>
-  );
-}
-
-export function CardBody({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
-  return (
-    <div className={cx("flex flex-col gap-4 p-4", className)}>
-      {title && <h3 className="text-[13px] font-medium">{title}</h3>}
-      {children}
-    </div>
   );
 }
 
@@ -303,37 +228,77 @@ export function Kpi({
   sub,
   tone,
   onClick,
+  className,
 }: {
-  label: string;
+  label: ReactNode;
   value: ReactNode;
   sub?: ReactNode;
   tone?: "pos" | "neg" | "warn";
   onClick?: () => void;
+  className?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={!onClick}
-      className="surface flex min-w-0 flex-col gap-1 rounded-[10px] border border-line bg-panel p-4 text-left enabled:hover:bg-subtle enabled:hover:bg-none disabled:cursor-default"
+      className={cx(
+        "surface flex min-w-0 flex-col gap-1 rounded-[10px] border border-line bg-panel p-4 text-left enabled:hover:bg-subtle enabled:hover:bg-none disabled:cursor-default touch:rounded-xl touch:enabled:active:bg-subtle touch:enabled:active:bg-none",
+        className,
+      )}
     >
       <span className="text-xs text-muted">{label}</span>
-      <span className={cx("tabular text-xl font-semibold tracking-tight", tone === "pos" && "text-pos", tone === "neg" && "text-neg", tone === "warn" && "text-warn")}>
-        {value}
+      <span className="mt-auto flex flex-col gap-1">
+        <span className={cx("tabular text-xl font-semibold tracking-tight", tone === "pos" && "text-pos", tone === "neg" && "text-neg", tone === "warn" && "text-warn")}>
+          {value}
+        </span>
+        {sub && <span className="text-xs text-muted">{sub}</span>}
       </span>
-      {sub && <span className="text-xs text-muted">{sub}</span>}
     </button>
   );
 }
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle: ReactNode; actions?: ReactNode }) {
+export function PrivacyToggle({ className }: { className?: string }) {
+  const [masked, setMasked] = usePrivacy();
+  const label = masked ? t("Show amounts") : t("Hide amounts");
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
-      <div>
-        <h1 className="font-serif text-[28px] leading-tight font-normal tracking-tight">{title}</h1>
-        <p className="mt-0.5 text-[13px] text-fg/70">{subtitle}</p>
+    <button
+      type="button"
+      onClick={() => setMasked(!masked)}
+      aria-label={label}
+      title={isTouch() ? label : `${label} (${keys("⇧⌘H", "Ctrl+Shift+H")})`}
+      aria-pressed={masked}
+      className={cx("inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg/70 hover:bg-hover hover:text-fg touch:size-11 touch:rounded-lg", className)}
+    >
+      {masked ? <EyeOff className="size-4 touch:size-5" /> : <Eye className="size-4 touch:size-5" />}
+    </button>
+  );
+}
+
+export interface PrimaryAction {
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
+export function PageHeader({ title, subtitle, actions, primary }: { title: string; subtitle: ReactNode; actions?: ReactNode; primary?: PrimaryAction }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 pb-4 md:flex md:flex-wrap md:items-end md:justify-between md:gap-3">
+      <div className="contents md:block">
+        <h1 className="font-serif text-[28px] leading-tight font-normal tracking-tight max-md:text-[32px]">{title}</h1>
+        <p className="col-span-2 row-start-2 mt-0.5 text-body text-fg/70">{subtitle}</p>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {(actions || primary) && (
+        <div className="flex items-center gap-2 md:flex-wrap">
+          {actions}
+          {primary && (
+            <Button variant="primary" icon={primary.icon} onClick={primary.onClick} disabled={primary.disabled} className="max-md:hidden">
+              {primary.label}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -342,8 +307,8 @@ export function Empty({ icon, title, text, action }: { icon?: ReactNode; title: 
   return (
     <div className="flex flex-col items-center justify-center gap-2 px-6 py-14 text-center">
       {icon && <div className="mb-1 text-muted">{icon}</div>}
-      <p className="text-[13px] font-medium">{title}</p>
-      {text && <p className="max-w-sm text-[13px] text-muted">{text}</p>}
+      <p className="text-body font-medium">{title}</p>
+      {text && <p className="max-w-sm text-body text-muted">{text}</p>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -351,20 +316,35 @@ export function Empty({ icon, title, text, action }: { icon?: ReactNode; title: 
 
 export function ErrorNote({ message }: { message: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-neg/30 bg-neg/8 px-3 py-2 text-[13px] text-neg">
+    <div className="flex items-center gap-2 rounded-md border border-neg/30 bg-neg/8 px-3 py-2 text-body text-neg">
       <AlertCircle className="size-4 shrink-0" />
       <span data-selectable>{message}</span>
     </div>
   );
 }
 
+export function Placeholder({ className }: { className?: string }) {
+  return <span aria-hidden className={cx("inline-block h-[0.8em] animate-pulse rounded bg-subtle align-middle", className)} />;
+}
+
+const WIDTHS = [52, 38, 64, 45, 58, 34, 49];
+
 export function Skeleton({ rows = 5, height }: { rows?: number; height?: number }) {
-  if (height) return <div className="animate-pulse rounded bg-subtle" style={{ height }} />;
+  if (height) return <div aria-hidden className="skeleton-in animate-pulse rounded-md bg-subtle" style={{ height }} />;
   return (
-    <div className="flex flex-col gap-2 p-4">
-      {Array.from({ length: rows }).map((_, i) => (
-        <div key={i} className="h-7 animate-pulse rounded bg-subtle" />
-      ))}
+    <div aria-hidden className="skeleton-in">
+      <div className="animate-pulse">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0 touch:py-3.5">
+            <span className="size-2 shrink-0 rounded-full bg-subtle" />
+            <span className="flex min-w-0 flex-1 flex-col gap-2">
+              <span className="h-3.5 rounded bg-subtle" style={{ width: `${WIDTHS[i % WIDTHS.length]}%` }} />
+              <span className="h-3 w-20 rounded bg-subtle" />
+            </span>
+            <span className="h-3.5 w-16 shrink-0 rounded bg-subtle" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -381,22 +361,24 @@ export function Tabs<T extends string>({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-9 items-end gap-1 border-b border-line">
+    <div className="no-scrollbar overflow-x-auto">
+    <div className="flex min-h-9 w-max min-w-full items-end gap-1 border-b border-line">
       {items.map((it) => (
         <button
           key={it.value}
           type="button"
           onClick={() => onChange(it.value)}
           className={cx(
-            "-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-2 text-[13px]",
+            "-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2 text-body touch:px-3.5 touch:py-3",
             value === it.value ? "border-fg font-medium text-fg" : "border-transparent text-fg/70 hover:text-fg",
           )}
         >
           {it.label}
-          {it.count !== undefined && it.count > 0 && <span className="rounded bg-subtle px-1 text-[11px] text-muted">{it.count}</span>}
+          {it.count !== undefined && it.count > 0 && <span className="rounded bg-subtle px-1 text-2xs text-muted">{it.count}</span>}
         </button>
       ))}
       {actions && <div className="ml-auto flex items-center gap-2 pb-1">{actions}</div>}
+    </div>
     </div>
   );
 }
@@ -409,97 +391,13 @@ export function Segmented<T extends string>({ items, value, onChange }: { items:
           key={it.value}
           type="button"
           onClick={() => onChange(it.value)}
-          className={cx("rounded px-2 py-0.5", value === it.value ? "raised bg-panel font-medium text-fg" : "text-muted hover:text-fg")}
+          className={cx("rounded px-2 py-0.5 touch:px-3 touch:py-1.5", value === it.value ? "raised bg-panel font-medium text-fg" : "text-muted hover:text-fg")}
         >
           {it.label}
         </button>
       ))}
     </div>
   );
-}
-
-export function TagInput({ value, onChange, suggestions = [], placeholder = t("Add tag…") }: { value: string[]; onChange: (v: string[]) => void; suggestions?: string[]; placeholder?: string }) {
-  const [draft, setDraft] = useState("");
-  const add = (raw: string) => {
-    const tag = raw.trim().replace(/,$/, "");
-    if (tag && !value.some((v) => v.toLowerCase() === tag.toLowerCase())) onChange([...value, tag]);
-    setDraft("");
-  };
-  const listId = useId();
-  return (
-    <div className="field flex min-h-8 flex-wrap items-center gap-1 rounded-md border border-line px-1.5 py-1">
-      {value.map((tag) => (
-        <span key={tag} className="inline-flex items-center gap-1 rounded bg-subtle px-1.5 py-0.5 text-xs">
-          {tag}
-          <button type="button" aria-label={t("Remove {tag}", { tag })} onClick={() => onChange(value.filter((v) => v !== tag))} className="text-muted hover:text-fg">
-            <X className="size-3" />
-          </button>
-        </span>
-      ))}
-      <input
-        list={listId}
-        value={draft}
-        placeholder={value.length ? "" : placeholder}
-        onChange={(e) => (e.target.value.endsWith(",") ? add(e.target.value) : setDraft(e.target.value))}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            add(draft);
-          } else if (e.key === "Backspace" && !draft && value.length) {
-            onChange(value.slice(0, -1));
-          }
-        }}
-        onBlur={() => draft && add(draft)}
-        className="min-w-[90px] flex-1 bg-transparent px-1 text-[13px] outline-none placeholder:text-muted"
-      />
-      <datalist id={listId}>
-        {suggestions.filter((s) => !value.includes(s)).map((s) => (
-          <option key={s} value={s} />
-        ))}
-      </datalist>
-    </div>
-  );
-}
-
-const EXIT_MS = 140;
-
-export type PresenceState = "pre" | "open" | "closed";
-
-export function usePresence(open: boolean): { visible: boolean; state: PresenceState } {
-  const [mounted, setMounted] = useState(open);
-  const [entered, setEntered] = useState(false);
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-      let inner = 0;
-      const outer = requestAnimationFrame(() => {
-        inner = requestAnimationFrame(() => setEntered(true));
-      });
-      return () => {
-        cancelAnimationFrame(outer);
-        cancelAnimationFrame(inner);
-      };
-    }
-    setEntered(false);
-    const timer = setTimeout(() => setMounted(false), EXIT_MS);
-    return () => clearTimeout(timer);
-  }, [open]);
-  return { visible: open || mounted, state: !open ? "closed" : entered ? "open" : "pre" };
-}
-
-function useFrozen<T>(value: T, live: boolean): T {
-  const ref = useRef(value);
-  if (live) ref.current = value;
-  return ref.current;
-}
-
-function useEscape(open: boolean, onClose: () => void) {
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open, onClose]);
 }
 
 export function Sheet({
@@ -519,9 +417,17 @@ export function Sheet({
   wide?: boolean;
   extraWide?: boolean;
 }) {
-  useEscape(open, onClose);
+  const compact = useCompact();
+  useEscape(open && !compact, onClose);
+  useBackClose(open && !compact, onClose);
   const { visible, state } = usePresence(open);
   const content = useFrozen({ title, children, footer }, open);
+  if (compact)
+    return (
+      <BottomSheet open={open} onClose={onClose} title={title} footer={footer}>
+        {children}
+      </BottomSheet>
+    );
   if (!visible) return null;
   return createPortal(
     <div className="fixed inset-0 z-40 flex justify-end" data-state={state}>
@@ -532,7 +438,7 @@ export function Sheet({
         className={cx("floating anim-sheet relative flex h-full w-full flex-col border-l border-line bg-panel", extraWide ? "max-w-[980px]" : wide ? "max-w-[820px]" : "max-w-[480px]")}
       >
         <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 className="truncate text-[15px] font-semibold">{content.title}</h2>
+          <h2 className="truncate text-title font-semibold">{content.title}</h2>
           <IconButton label={t("Close")} onClick={onClose}>
             <X className="size-4" />
           </IconButton>
@@ -560,16 +466,24 @@ export function Dialog({
   footer?: ReactNode;
   wide?: boolean;
 }) {
-  useEscape(open, onClose);
+  const compact = useCompact();
+  useEscape(open && !compact, onClose);
+  useBackClose(open && !compact, onClose);
   const { visible, state } = usePresence(open);
   const content = useFrozen({ title, children, footer }, open);
+  if (compact)
+    return (
+      <BottomSheet open={open} onClose={onClose} title={title} footer={footer} layer="z-50">
+        <div className="flex flex-col gap-4">{children}</div>
+      </BottomSheet>
+    );
   if (!visible) return null;
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" data-state={state}>
       <div className="anim-overlay absolute inset-0 bg-overlay backdrop-blur-sm" onClick={onClose} />
       <div role="dialog" aria-modal="true" className={cx("floating anim-dialog relative w-full rounded-xl border border-line bg-panel", wide ? "max-w-2xl" : "max-w-md")}>
         <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 className="text-[15px] font-semibold">{content.title}</h2>
+          <h2 className="text-title font-semibold">{content.title}</h2>
           <IconButton label={t("Close")} onClick={onClose}>
             <X className="size-4" />
           </IconButton>
@@ -610,9 +524,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-[60] flex w-[340px] flex-col gap-2" aria-live="polite">
+      <div
+        className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[60] flex flex-col gap-2 md:inset-x-auto md:top-auto md:right-4 md:bottom-4 md:w-[340px]"
+        aria-live="polite"
+      >
         {items.map((t) => (
-          <div key={t.id} className="floating anim-toast pointer-events-auto flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-3 text-[13px]">
+          <div
+            key={t.id}
+            onClick={() => setItems((xs) => xs.filter((x) => x.id !== t.id))}
+            className="floating anim-toast pointer-events-auto flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-3 text-body touch:gap-3 touch:rounded-xl"
+          >
             {t.kind === "success" ? <CheckCircle2 className="size-4 shrink-0 text-pos" /> : <AlertCircle className={cx("size-4 shrink-0", t.kind === "warn" ? "text-warn" : "text-neg")} />}
             <span data-selectable>{t.text}</span>
           </div>
