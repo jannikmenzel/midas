@@ -1,4 +1,4 @@
-package io.github.jannikmenzel.midas
+package app.midas
 
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
