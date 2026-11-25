@@ -1,5 +1,493 @@
+import { invoke } from "@tauri-apps/api/core";
+
 export function errorMessage(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
   return JSON.stringify(e);
 }
+
+export interface Settings {
+  language: string;
+  quotes_enabled: boolean;
+  quotes_refreshed_at: string | null;
+}
+
+export type AccountKind = "checking" | "savings" | "credit_card" | "cash" | "depot" | "crypto" | "loan" | "property" | "vehicle" | "other";
+
+export interface Account {
+  id: string;
+  name: string;
+  kind: AccountKind;
+  institution: string | null;
+  iban: string | null;
+  currency: string;
+  opening_balance_cents: number;
+  color: string;
+  in_net_worth: boolean;
+  archived: boolean;
+  balance_cents: number;
+  transaction_count: number;
+}
+
+export interface AccountInput {
+  id?: string | null;
+  name: string;
+  kind: AccountKind;
+  institution: string | null;
+  iban: string | null;
+  currency: string;
+  opening_balance_cents: number;
+  color: string;
+  in_net_worth: boolean;
+  archived: boolean;
+}
+
+export type CategoryKind = "expense" | "income" | "transfer";
+
+export interface Category {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  kind: CategoryKind;
+  color: string;
+  builtin: boolean;
+  transaction_count: number;
+}
+
+export interface CategoryInput {
+  id?: string | null;
+  parent_id: string | null;
+  name: string;
+  kind: CategoryKind;
+  color: string;
+}
+
+export interface Transaction {
+  id: string;
+  account_id: string;
+  account_name: string;
+  account_color: string;
+  date: string;
+  value_date: string | null;
+  amount_cents: number;
+  currency: string;
+  counterparty: string | null;
+  counterparty_iban: string | null;
+  purpose: string | null;
+  note: string | null;
+  category_id: string | null;
+  category_name: string | null;
+  category_color: string | null;
+  category_builtin: boolean;
+  category_kind: CategoryKind | null;
+  contract_id: string | null;
+  contract_name: string | null;
+  transfer_peer_id: string | null;
+  transfer_account_id: string | null;
+  transfer_account_name: string | null;
+  status: "booked" | "pending";
+  source: string;
+}
+
+export interface TransactionInput {
+  id?: string | null;
+  account_id: string;
+  date: string;
+  value_date: string | null;
+  amount_cents: number;
+  counterparty: string | null;
+  counterparty_iban: string | null;
+  purpose: string | null;
+  note: string | null;
+  category_id: string | null;
+  contract_id: string | null;
+  status: "booked" | "pending";
+  transfer_account_id: string | null;
+}
+
+export type TransactionKind = "in" | "out" | "transfer";
+
+export interface TransactionFilter {
+  search?: string;
+  account_ids?: string[];
+  category_ids?: string[];
+  from?: string;
+  to?: string;
+  uncategorized?: boolean;
+  kinds?: TransactionKind[];
+  contract_id?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface TransactionPage {
+  items: Transaction[];
+  total_count: number;
+  income_cents: number;
+  expense_cents: number;
+}
+
+export interface BulkEdit {
+  ids: string[];
+  set_category?: boolean;
+  category_id?: string | null;
+  set_contract?: boolean;
+  contract_id?: string | null;
+}
+
+export interface CategorySpend {
+  id: string | null;
+  name: string | null;
+  color: string | null;
+  builtin: boolean;
+  cents: number;
+}
+
+export interface MonthFlow {
+  month: string;
+  income_cents: number;
+  expense_cents: number;
+}
+
+export interface Rule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  match_counterparty: string | null;
+  match_purpose: string | null;
+  match_iban: string | null;
+  match_account_id: string | null;
+  direction: "any" | "in" | "out";
+  min_cents: number | null;
+  max_cents: number | null;
+  set_category_id: string | null;
+  set_contract_id: string | null;
+}
+
+export interface RuleInput {
+  id?: string | null;
+  name: string;
+  enabled: boolean;
+  match_counterparty: string | null;
+  match_purpose: string | null;
+  match_iban: string | null;
+  match_account_id: string | null;
+  direction: "any" | "in" | "out";
+  min_cents: number | null;
+  max_cents: number | null;
+  set_category_id: string | null;
+  set_contract_id: string | null;
+}
+
+export interface CsvMapping {
+  delimiter: string;
+  header_row: number | null;
+  date_col: number | null;
+  value_date_col: number | null;
+  amount_col: number | null;
+  debit_col: number | null;
+  credit_col: number | null;
+  counterparty_col: number | null;
+  iban_col: number | null;
+  purpose_col: number | null;
+}
+
+export interface CsvPreview {
+  rows: string[][];
+  mapping: CsvMapping;
+}
+
+export interface ImportResult {
+  imported: number;
+  duplicates: number;
+  skipped: number;
+}
+
+export type Frequency = "weekly" | "biweekly" | "monthly" | "quarterly" | "half_yearly" | "yearly" | "custom";
+export type ContractStatus = "active" | "paused" | "cancelled";
+export type NoticeUnit = "days" | "weeks" | "months";
+
+export interface Contract {
+  id: string;
+  name: string;
+  category_id: string | null;
+  category_name: string | null;
+  category_color: string | null;
+  category_builtin: boolean;
+  account_id: string | null;
+  account_name: string | null;
+  amount_cents: number;
+  currency: string;
+  frequency: Frequency;
+  interval_days: number | null;
+  first_due: string;
+  start_date: string | null;
+  min_term_months: number | null;
+  renewal_months: number | null;
+  notice_value: number | null;
+  notice_unit: NoticeUnit | null;
+  status: ContractStatus;
+  end_date: string | null;
+  contract_number: string | null;
+  customer_number: string | null;
+  match_counterparty: string | null;
+  note: string | null;
+  next_due: string | null;
+  monthly_cents: number;
+  ends_on: string | null;
+  cancel_by: string | null;
+  payment_count: number;
+  last_payment: string | null;
+  price_change_cents: number | null;
+}
+
+export interface ContractInput {
+  id?: string | null;
+  name: string;
+  category_id: string | null;
+  account_id: string | null;
+  amount_cents: number;
+  frequency: Frequency;
+  interval_days: number | null;
+  first_due: string;
+  start_date: string | null;
+  min_term_months: number | null;
+  renewal_months: number | null;
+  notice_value: number | null;
+  notice_unit: NoticeUnit | null;
+  status: ContractStatus;
+  end_date: string | null;
+  contract_number: string | null;
+  customer_number: string | null;
+  match_counterparty: string | null;
+  note: string | null;
+}
+
+export interface ContractOverview {
+  monthly_cost_cents: number;
+  monthly_income_cents: number;
+  active_count: number;
+  upcoming: { contract_id: string; name: string; date: string; amount_cents: number; color: string | null }[];
+}
+
+export interface Suggestion {
+  key: string;
+  name: string;
+  counterparty: string;
+  amount_cents: number;
+  frequency: Frequency;
+  monthly_cents: number;
+  last_date: string;
+  next_due: string;
+  category_id: string | null;
+  account_id: string;
+  count: number;
+}
+
+export type SecurityKind = "stock" | "etf" | "fund" | "bond" | "crypto" | "commodity" | "other";
+
+export interface Security {
+  id: string;
+  name: string;
+  isin: string | null;
+  symbol: string | null;
+  kind: SecurityKind;
+  currency: string;
+  price_micros: number | null;
+  price_date: string | null;
+}
+
+export interface SecurityInput {
+  id?: string | null;
+  name: string;
+  isin: string | null;
+  symbol: string | null;
+  kind: SecurityKind;
+  currency: string;
+}
+
+export type TradeKind = "buy" | "sell" | "dividend" | "split";
+
+export interface Trade {
+  id: string;
+  account_id: string;
+  account_name: string;
+  security_id: string;
+  security_name: string;
+  date: string;
+  kind: TradeKind;
+  quantity: number;
+  price_micros: number;
+  amount_cents: number;
+  fees_cents: number;
+  taxes_cents: number;
+  note: string | null;
+}
+
+export interface TradeInput {
+  id?: string | null;
+  account_id: string;
+  security_id: string;
+  date: string;
+  kind: TradeKind;
+  quantity: number;
+  price_micros: number;
+  amount_cents: number;
+  fees_cents: number;
+  taxes_cents: number;
+  note: string | null;
+}
+
+export interface Price {
+  date: string;
+  price_micros: number;
+  source: string;
+}
+
+export interface Holding {
+  account_id: string;
+  account_name: string;
+  security_id: string;
+  name: string;
+  isin: string | null;
+  kind: SecurityKind;
+  currency: string;
+  quantity: number;
+  cost_cents: number;
+  avg_price_micros: number;
+  price_micros: number;
+  price_date: string | null;
+  value_cents: number;
+  unrealized_cents: number;
+  unrealized_pct: number | null;
+  realized_cents: number;
+  dividends_cents: number;
+  day_change_cents: number | null;
+  weight_pct: number;
+}
+
+export interface Portfolio {
+  open: Holding[];
+  closed: Holding[];
+  value_cents: number;
+  cost_cents: number;
+  unrealized_cents: number;
+  realized_cents: number;
+  dividends_cents: number;
+  by_kind: { key: SecurityKind; value_cents: number }[];
+}
+
+export interface Valuation {
+  id: string;
+  account_id: string;
+  date: string;
+  value_cents: number;
+  note: string | null;
+}
+
+export interface ValuationInput {
+  id?: string | null;
+  account_id: string;
+  date: string;
+  value_cents: number;
+  note: string | null;
+}
+
+export interface AccountValue {
+  id: string;
+  name: string;
+  kind: AccountKind;
+  color: string;
+  in_net_worth: boolean;
+  value_cents: number;
+  cash_cents: number;
+  securities_cents: number;
+  invested_cents: number;
+}
+
+export type GroupKey = "cash" | "investments" | "tangible" | "liabilities";
+
+export interface NetWorth {
+  total_cents: number;
+  assets_cents: number;
+  liabilities_cents: number;
+  securities_cents: number;
+  invested_cents: number;
+  groups: { key: GroupKey; value_cents: number }[];
+  accounts: AccountValue[];
+}
+
+export interface Point {
+  date: string;
+  total_cents: number;
+  securities_cents: number;
+  invested_cents: number;
+}
+
+export type Range = "1m" | "3m" | "6m" | "ytd" | "1y" | "5y" | "max";
+
+export interface QuoteRefresh {
+  updated: number;
+  prices: number;
+  failed: string[];
+}
+
+export const api = {
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
+
+  listAccounts: () => invoke<Account[]>("list_accounts"),
+  saveAccount: (input: AccountInput) => invoke<string>("save_account", { input }),
+  deleteAccount: (id: string) => invoke<void>("delete_account", { id }),
+
+  listCategories: () => invoke<Category[]>("list_categories"),
+  saveCategory: (input: CategoryInput) => invoke<string>("save_category", { input }),
+  deleteCategory: (id: string) => invoke<void>("delete_category", { id }),
+
+
+  listTransactions: (filter: TransactionFilter) => invoke<TransactionPage>("list_transactions", { filter }),
+  getTransaction: (id: string) => invoke<Transaction>("get_transaction", { id }),
+  saveTransaction: (input: TransactionInput) => invoke<Transaction>("save_transaction", { input }),
+  deleteTransactions: (ids: string[]) => invoke<number>("delete_transactions", { ids }),
+  bulkEdit: (edit: BulkEdit) => invoke<number>("bulk_edit", { edit }),
+  spendingByCategory: (from: string, to: string) => invoke<CategorySpend[]>("spending_by_category", { from, to }),
+  cashflow: (from: string, to: string) => invoke<MonthFlow[]>("cashflow", { from, to }),
+  counterparties: () => invoke<string[]>("counterparties"),
+
+  listRules: () => invoke<Rule[]>("list_rules"),
+  saveRule: (input: RuleInput) => invoke<string>("save_rule", { input }),
+  deleteRule: (id: string) => invoke<void>("delete_rule", { id }),
+  applyRules: () => invoke<number>("apply_rules"),
+  previewRule: (input: RuleInput) => invoke<number>("preview_rule", { input }),
+
+  csvPreview: (bytes: number[]) => invoke<CsvPreview>("csv_preview", { bytes }),
+  csvImport: (accountId: string, fileName: string | null, bytes: number[], mapping: CsvMapping) =>
+    invoke<ImportResult>("csv_import", { accountId, fileName, bytes, mapping }),
+
+  listContracts: () => invoke<Contract[]>("list_contracts"),
+  saveContract: (input: ContractInput) => invoke<string>("save_contract", { input }),
+  deleteContract: (id: string) => invoke<void>("delete_contract", { id }),
+  contractOverview: () => invoke<ContractOverview>("contract_overview"),
+  linkContractTransactions: (id: string) => invoke<number>("link_contract_transactions", { id }),
+  dismissPriceChange: (id: string) => invoke<void>("dismiss_price_change", { id }),
+  contractSuggestions: () => invoke<Suggestion[]>("contract_suggestions"),
+  dismissSuggestion: (key: string) => invoke<void>("dismiss_suggestion", { key }),
+
+  listSecurities: () => invoke<Security[]>("list_securities"),
+  saveSecurity: (input: SecurityInput) => invoke<string>("save_security", { input }),
+  deleteSecurity: (id: string) => invoke<void>("delete_security", { id }),
+  listTrades: (securityId: string | null) => invoke<Trade[]>("list_trades", { securityId }),
+  saveTrade: (input: TradeInput) => invoke<string>("save_trade", { input }),
+  deleteTrade: (id: string) => invoke<void>("delete_trade", { id }),
+  listPrices: (securityId: string) => invoke<Price[]>("list_prices", { securityId }),
+  savePrice: (securityId: string, date: string, priceMicros: number) => invoke<void>("save_price", { securityId, date, priceMicros }),
+  deletePrice: (securityId: string, date: string) => invoke<void>("delete_price", { securityId, date }),
+  portfolio: () => invoke<Portfolio>("portfolio"),
+  listValuations: (accountId: string) => invoke<Valuation[]>("list_valuations", { accountId }),
+  saveValuation: (input: ValuationInput) => invoke<string>("save_valuation", { input }),
+  deleteValuation: (id: string) => invoke<void>("delete_valuation", { id }),
+  refreshQuotes: () => invoke<QuoteRefresh>("refresh_quotes"),
+
+  netWorth: () => invoke<NetWorth>("net_worth"),
+  netWorthHistory: (range: Range) => invoke<Point[]>("net_worth_history", { range }),
+};

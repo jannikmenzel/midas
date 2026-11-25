@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 
 export const MASK = "••••";
-const NAME_MASK = "••••••";
 const KEY = "privacy-mask";
 
 function read(): boolean {
@@ -53,33 +52,6 @@ export function maskMoney(parts: Intl.NumberFormatPart[]): string {
     if (numeric && !inNumber) out += MASK;
     if (!numeric) out += p.value;
     inNumber = numeric;
-  }
-  return out;
-}
-
-export function customer<T extends string | null | undefined>(name: T): T {
-  return (masked && name ? NAME_MASK : name) as T;
-}
-
-const NUM = String.raw`[-+−]?\d(?:[\d.,\u00a0\u202f]*\d)?`;
-const CUR = String.raw`(?:€|EUR|CHF|USD|GBP|\$|£)`;
-const AMOUNT = new RegExp(String.raw`${NUM}[\s\u00a0]?${CUR}|${CUR}[\s\u00a0]?${NUM}`, "g");
-const NUMBER = new RegExp(NUM);
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-let knownNames: string[] = [];
-
-export function setCustomerNames(names: string[]) {
-  knownNames = names;
-}
-
-export function maskText(text: string, names: string[] = knownNames): string {
-  if (!masked) return text;
-  let out = text.replace(AMOUNT, (m) => m.replace(NUMBER, MASK));
-  const terms = names.map((n) => n.trim()).filter((n) => n.length >= 3);
-  if (terms.length) {
-    terms.sort((a, b) => b.length - a.length);
-    out = out.replace(new RegExp(terms.map(escape).join("|"), "gi"), NAME_MASK);
   }
   return out;
 }

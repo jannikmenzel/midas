@@ -3,6 +3,14 @@ import { isMasked, maskMoney } from "./privacy";
 
 const moneyFormatters = new Map<string, Intl.NumberFormat>();
 
+export function compactIban(raw: string): string {
+  return raw.replace(/\s+/g, "").toUpperCase();
+}
+
+export function iban(raw: string): string {
+  return compactIban(raw).replace(/(.{4})(?!$)/g, "$1 ");
+}
+
 export function money(cents: number | null | undefined, currency = "EUR", opts: { sign?: boolean; compact?: boolean } = {}): string {
   if (cents === null || cents === undefined) return "–";
   const key = `${locale()}-${currency}-${opts.compact ? "c" : "f"}`;
@@ -66,13 +74,7 @@ export function relativeTime(ts: string): string {
   return dateTime(ts);
 }
 
-export function fileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-export function isoDate(d: Date): string {
+function isoDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
@@ -81,22 +83,6 @@ export function isoDate(d: Date): string {
 
 export function todayIso(): string {
   return isoDate(new Date());
-}
-
-export function addDays(iso: string, days: number): string {
-  const d = new Date(`${iso}T12:00:00`);
-  d.setDate(d.getDate() + days);
-  return isoDate(d);
-}
-
-const REPEAT_MONTHS: Record<string, number> = { monthly_date: 1, monthly_last_day: 1, quarterly: 3, semi_annual: 6, annual: 12 };
-
-export function nextRepeatDate(frequency: string, from: string, intervalDays: number): string {
-  const months = REPEAT_MONTHS[frequency];
-  if (!months) return addDays(from, frequency === "weekly" ? 7 : frequency === "biweekly" ? 14 : Math.max(1, intervalDays || 30));
-  const [y, m, d] = from.split("-").map(Number);
-  const last = new Date(y, m - 1 + months + 1, 0, 12).getDate();
-  return isoDate(new Date(y, m - 1 + months, frequency === "monthly_last_day" ? last : Math.min(d, last), 12));
 }
 
 export type PeriodKey = "this_month" | "last_month" | "last_3_months" | "this_year" | "last_year" | "last_12_months" | "all";
@@ -135,7 +121,7 @@ export function periodRange(key: PeriodKey): { from: string; to: string } {
   }
 }
 
-export const MONTHS_SHORT = [t("Jan"), t("Feb"), t("Mar"), t("Apr"), t("May"), t("Jun"), t("Jul"), t("Aug"), t("Sep"), t("Oct"), t("Nov"), t("Dec")];
+const MONTHS_SHORT = [t("Jan"), t("Feb"), t("Mar"), t("Apr"), t("May"), t("Jun"), t("Jul"), t("Aug"), t("Sep"), t("Oct"), t("Nov"), t("Dec")];
 
 export function monthLabel(yyyyMm: string): string {
   const [y, m] = yyyyMm.split("-");
@@ -146,14 +132,3 @@ export function pctChange(current: number, previous: number): number | null {
   if (previous === 0) return null;
   return ((current - previous) / Math.abs(previous)) * 100;
 }
-
-export const FREQUENCY_LABELS: Record<string, string> = {
-  weekly: t("Weekly"),
-  biweekly: t("Every 2 weeks"),
-  monthly_date: t("Monthly"),
-  monthly_last_day: t("Monthly on the last day"),
-  quarterly: t("Quarterly"),
-  semi_annual: t("Every 6 months"),
-  annual: t("Yearly"),
-  custom: t("Every X days"),
-};

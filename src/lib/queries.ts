@@ -1,0 +1,61 @@
+import { api, type Range } from "./api";
+import { periodRange } from "./format";
+
+export interface Query<T> {
+  key: string;
+  fn: () => Promise<T>;
+}
+
+const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+
+export function cashflowStart(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth() - 11, 1);
+}
+
+export const queries = {
+  accounts: () => ({ key: "accounts", fn: () => api.listAccounts() }),
+  categories: () => ({ key: "categories", fn: () => api.listCategories() }),
+  rules: () => ({ key: "rules", fn: () => api.listRules() }),
+  netWorth: () => ({ key: "net_worth", fn: () => api.netWorth() }),
+  history: (range: Range) => ({ key: `net_worth_history:${range}`, fn: () => api.netWorthHistory(range) }),
+  portfolio: () => ({ key: "portfolio", fn: () => api.portfolio() }),
+  securities: () => ({ key: "securities", fn: () => api.listSecurities() }),
+  trades: () => ({ key: "trades", fn: () => api.listTrades(null) }),
+  contracts: () => ({ key: "contracts", fn: () => api.listContracts() }),
+  contractOverview: () => ({ key: "contract_overview", fn: () => api.contractOverview() }),
+  suggestions: () => ({ key: "contract_suggestions", fn: () => api.contractSuggestions() }),
+  monthTotals: (period: "this_month" | "last_month") => {
+    const { from, to } = periodRange(period);
+    return { key: `month_totals:${from}`, fn: () => api.listTransactions({ from, to, limit: 1 }) };
+  },
+  spending: () => {
+    const { from, to } = periodRange("this_month");
+    return { key: `spending:${from}`, fn: () => api.spendingByCategory(from, to) };
+  },
+  cashflow: () => {
+    const from = `${monthKey(cashflowStart())}-01`;
+    return { key: `cashflow:${from}`, fn: () => api.cashflow(from, periodRange("this_month").to) };
+  },
+} satisfies Record<string, (...args: never[]) => Query<unknown>>;
+
+export const startQueries = () => [
+  queries.accounts(),
+  queries.netWorth(),
+  queries.monthTotals("this_month"),
+  queries.monthTotals("last_month"),
+  queries.spending(),
+  queries.cashflow(),
+  queries.contractOverview(),
+];
+
+export const laterQueries = () => [
+  queries.categories(),
+  queries.contracts(),
+  queries.suggestions(),
+  queries.portfolio(),
+  queries.securities(),
+  queries.trades(),
+  queries.history("1y"),
+  queries.rules(),
+];
