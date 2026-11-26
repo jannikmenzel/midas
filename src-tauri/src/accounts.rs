@@ -35,7 +35,7 @@ pub struct Account {
     pub transaction_count: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct AccountInput {
     pub id: Option<String>,
     pub name: String,

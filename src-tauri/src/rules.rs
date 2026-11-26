@@ -23,7 +23,7 @@ pub struct Rule {
     pub set_contract_id: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RuleInput {
     pub id: Option<String>,
     pub name: String,

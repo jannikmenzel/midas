@@ -132,7 +132,7 @@ pub struct Security {
     pub price_date: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SecurityInput {
     pub id: Option<String>,
     pub name: String,
@@ -282,7 +282,7 @@ pub struct Trade {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 pub struct TradeInput {
     pub id: Option<String>,
     pub account_id: String,
@@ -497,7 +497,7 @@ pub struct Valuation {
     pub note: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ValuationInput {
     pub id: Option<String>,
     pub account_id: String,

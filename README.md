@@ -38,7 +38,7 @@ SQLite database on your device. It is the personal-finance sibling of [Midnight]
 | Contracts | Fixed costs and regular income, minimum terms, notice periods and the last day to cancel, price changes, monthly totals. Recurring payments are detected. Clear cases become contracts on import, the rest show up as suggestions |
 | Wealth | Net worth history, depot with positions, average cost, realised and unrealised gains, dividends and splits, order history, order import from broker exports, manual valuations for property, vehicles, loans and other assets |
 | Prices | Manual prices per security, or price updates from Yahoo Finance on request (off by default) |
-| Other | ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
+| Other | MCP server for Claude and other AI assistants, ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
 
 ## Screenshots
 
@@ -161,7 +161,31 @@ a direct transfer to a new phone still includes it.
 
 The database schema lives in `src-tauri/migrations/`. Until the first release, schema changes go into `0.1.0.sql`.
 After that, each change gets an additional, sequentially numbered file registered in `MIGRATIONS` in
-`src-tauri/src/db.rs`. New backend commands are registered in `src-tauri/src/commands.rs`.
+`src-tauri/src/db.rs`. New backend commands are registered in `src-tauri/src/commands.rs`. Each entry there becomes
+both a Tauri command and an MCP tool.
+
+## MCP server
+
+`midas-mcp` offers the app's features as MCP tools over stdio, for reading and writing. It works directly on the same
+database and also runs while the app is closed. Updates with missing fields are rejected. Imports and settings can only
+be changed inside the app. Under **Settings / General / MCP server**, access can be limited to reading. The server
+exists on desktop only.
+
+The installed app ships with the server, and **Settings / General / MCP server** shows its path on your system. On
+macOS:
+
+```bash
+claude mcp add midas -- /Applications/Midas.app/Contents/MacOS/midas-mcp
+```
+
+From source:
+
+```bash
+cd src-tauri && cargo build --release --bin midas-mcp
+claude mcp add midas -- "$PWD/target/release/midas-mcp"
+```
+
+`MIDAS_DATA_DIR` points the server at a different data folder, for example a copy with demo data.
 
 ## Data
 

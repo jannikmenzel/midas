@@ -16,7 +16,7 @@ pub struct Category {
     pub transaction_count: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct CategoryInput {
     pub id: Option<String>,
     pub parent_id: Option<String>,

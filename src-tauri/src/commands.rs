@@ -1,3 +1,5 @@
+use serde_json::{json, Value};
+
 use crate::accounts::{Account, AccountInput};
 use crate::assets::{
     Portfolio, Price, Security, SecurityInput, Trade, TradeInput, Valuation, ValuationInput,
@@ -8,18 +10,69 @@ use crate::db::AppState;
 use crate::depot_import::{TradeDraft, TradeMapping, TradePreview};
 use crate::detect::Suggestion;
 use crate::error::{AppError, AppResult};
+use crate::i18n::tr;
 use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportResult};
 use crate::networth::{NetWorth, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
 use crate::rules::{Rule, RuleInput};
-use crate::settings::Settings;
+use crate::settings::{McpAccess, Settings};
 use crate::transactions::{
     BulkEdit, CategoryFlow, CategorySpend, CounterpartyFlow, MonthFlow, Transaction,
     TransactionFilter, TransactionInput, TransactionPage,
 };
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    Read,
+    Write,
+    Delete,
+    AppOnly,
+}
+
+macro_rules! access {
+    (read) => {
+        Access::Read
+    };
+    (write) => {
+        Access::Write
+    };
+    (delete) => {
+        Access::Delete
+    };
+    (app) => {
+        Access::AppOnly
+    };
+}
+
+fn inline_schema<T: schemars::JsonSchema>() -> Value {
+    let schema = schemars::generate::SchemaSettings::draft2020_12()
+        .with(|s| s.inline_subschemas = true)
+        .into_generator()
+        .into_root_schema_for::<T>();
+    serde_json::to_value(schema).unwrap_or_else(|_| json!({ "type": "object" }))
+}
+
+pub fn unstring_json_args(input: Value) -> Value {
+    match input {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| {
+                    let v = match &v {
+                        Value::String(s) if s.trim_start().starts_with(['{', '[']) => {
+                            serde_json::from_str(s).unwrap_or(v)
+                        }
+                        _ => v,
+                    };
+                    (k, v)
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 macro_rules! commands {
-    ($( $module:ident::$name:ident($($arg:ident: $ty:ty),*) -> $ret:ty; )*) => {
+    ($( $access:ident $module:ident::$name:ident($($arg:ident: $ty:ty),*) -> $ret:ty, $desc:literal; )*) => {
         $(
             #[tauri::command]
             pub async fn $name(state: tauri::State<'_, AppState>, $($arg: $ty),*) -> AppResult<$ret> {
@@ -28,79 +81,128 @@ macro_rules! commands {
             }
         )*
 
+        mod args {
+            use super::*;
+            $(
+                #[allow(non_camel_case_types)]
+                #[derive(serde::Deserialize, schemars::JsonSchema)]
+                #[serde(deny_unknown_fields)]
+                pub struct $name {
+                    $(pub $arg: $ty,)*
+                }
+            )*
+        }
+
+        pub struct ToolSpec {
+            pub name: &'static str,
+            pub description: &'static str,
+            pub access: Access,
+            pub input_schema: fn() -> Value,
+        }
+
+        pub const TOOLS: &[ToolSpec] = &[
+            $(ToolSpec {
+                name: stringify!($name),
+                description: $desc,
+                access: access!($access),
+                input_schema: || inline_schema::<args::$name>(),
+            },)*
+        ];
+
+        pub fn dispatch(state: &AppState, name: &str, input: Value) -> Result<Value, String> {
+            match name {
+                $(stringify!($name) if access!($access) != Access::AppOnly => {
+                    let parsed: args::$name = match serde_json::from_value(input.clone()) {
+                        Ok(parsed) => parsed,
+                        Err(e) => serde_json::from_value(unstring_json_args(input))
+                            .map_err(|_| tr!("Invalid arguments: {e}", "Ungültige Argumente: {e}"))?,
+                    };
+                    let args::$name { $($arg),* } = parsed;
+                    let conn = state.conn().map_err(|e| e.to_string())?;
+                    let result = crate::$module::$name(&conn, $($arg),*).map_err(|e| e.to_string())?;
+                    serde_json::to_value(result).map_err(|e| e.to_string())
+                })*
+                _ => Err(tr!("Unknown tool: {name}", "Unbekanntes Tool: {name}")),
+            }
+        }
+
         pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
             tauri::generate_handler![
                 $($name,)*
                 refresh_quotes,
                 crate::updater::update_status,
                 crate::updater::check_update,
-                crate::updater::install_update
+                crate::updater::install_update,
+                crate::mcp_setup::mcp_setup,
+                crate::mcp_setup::mcp_install_claude_desktop
             ]
         }
     };
 }
 
 commands! {
-    settings::get_settings() -> Settings;
-    settings::save_settings(settings: Settings) -> Settings;
+    read settings::get_settings() -> Settings, "Returns the app settings: language and whether the Yahoo Finance price service is on.";
+    app settings::save_settings(settings: Settings) -> Settings, "Saves the app settings.";
+    app settings::get_mcp_access() -> McpAccess, "Returns the MCP access settings.";
+    app settings::save_mcp_access(access: McpAccess) -> McpAccess, "Saves the MCP access settings.";
 
-    accounts::list_accounts() -> Vec<Account>;
-    accounts::save_account(input: AccountInput) -> String;
-    accounts::delete_account(id: String) -> ();
+    read accounts::list_accounts() -> Vec<Account>, "Lists all accounts with kind, institution, IBAN, currency and current balance. Archived accounts have archived = true.";
+    write accounts::save_account(input: AccountInput) -> String, "Creates an account (without id) or updates it (with id) and returns its id. kind is checking, savings, credit_card, cash, depot, crypto, loan, property, vehicle or other. color is a hex color such as #4f7a8a.";
+    delete accounts::delete_account(id: String) -> (), "Deletes an account together with its transactions, orders, value entries, imports and the rules limited to it.";
 
-    categories::list_categories() -> Vec<Category>;
-    categories::save_category(input: CategoryInput) -> String;
-    categories::delete_category(id: String) -> ();
+    read categories::list_categories() -> Vec<Category>, "Lists all categories with parent, kind (expense, income or transfer), color and number of transactions.";
+    write categories::save_category(input: CategoryInput) -> String, "Creates a category (without id) or updates it (with id) and returns its id. kind is expense, income or transfer. parent_id is a main category of the same kind, or null for a main category.";
+    delete categories::delete_category(id: String) -> (), "Deletes a category. Its transactions become uncategorized. A category with subcategories cannot be deleted.";
 
-    transactions::list_transactions(filter: TransactionFilter) -> TransactionPage;
-    transactions::get_transaction(id: String) -> Transaction;
-    transactions::save_transaction(input: TransactionInput) -> Transaction;
-    transactions::delete_transactions(ids: Vec<String>) -> usize;
-    transactions::bulk_edit(edit: BulkEdit) -> usize;
-    transactions::spending_by_category(from: String, to: String) -> Vec<CategorySpend>;
-    transactions::cashflow(from: String, to: String) -> Vec<MonthFlow>;
-    transactions::category_flow(from: String, to: String) -> Vec<CategoryFlow>;
-    transactions::top_counterparties(from: String, to: String) -> Vec<CounterpartyFlow>;
-    transactions::counterparties() -> Vec<String>;
+    read transactions::list_transactions(filter: TransactionFilter) -> TransactionPage, "Lists transactions, newest first, with income and expense totals for the whole filter. Every filter field is optional. search matches counterparty, purpose, note and IBAN. from and to are dates. kinds is a subset of in, out and transfer. limit defaults to 100, at most 1000; use offset to page.";
+    read transactions::get_transaction(id: String) -> Transaction, "Returns one transaction.";
+    write transactions::save_transaction(input: TransactionInput) -> Transaction, "Creates a transaction (without id) or updates it (with id). amount_cents is negative for money going out. status is booked or pending. transfer_account_id books it as a transfer to another own account.";
+    delete transactions::delete_transactions(ids: Vec<String>) -> usize, "Deletes transactions by id and returns how many were deleted.";
+    write transactions::bulk_edit(edit: BulkEdit) -> usize, "Changes many transactions at once. set_category and set_contract choose which field to change, and a null id clears it. Returns the number of changed transactions.";
+    read transactions::spending_by_category(from: String, to: String) -> Vec<CategorySpend>, "Expenses per category between two dates, both included.";
+    read transactions::cashflow(from: String, to: String) -> Vec<MonthFlow>, "Income and expenses per month between two dates. Transfers between own accounts are left out.";
+    read transactions::category_flow(from: String, to: String) -> Vec<CategoryFlow>, "Income and expenses per category and month between two dates.";
+    read transactions::top_counterparties(from: String, to: String) -> Vec<CounterpartyFlow>, "Income and expenses per counterparty between two dates, with the number of transactions.";
+    read transactions::counterparties() -> Vec<String>, "Lists up to 300 counterparty names, most frequent first.";
 
-    rules::list_rules() -> Vec<Rule>;
-    rules::save_rule(input: RuleInput) -> String;
-    rules::delete_rule(id: String) -> ();
-    rules::apply_rules() -> usize;
-    rules::preview_rule(input: RuleInput) -> i64;
+    read rules::list_rules() -> Vec<Rule>, "Lists the rules that categorize new and imported transactions.";
+    write rules::save_rule(input: RuleInput) -> String, "Creates a rule (without id) or updates it (with id) and returns its id. A rule matches by counterparty, purpose, IBAN, account, direction (in, out or any) and amount range in cents, then sets a category.";
+    delete rules::delete_rule(id: String) -> (), "Deletes a rule.";
+    write rules::apply_rules() -> usize, "Runs all active rules on existing transactions and returns how many changed. Categories the user set by hand are kept.";
+    read rules::preview_rule(input: RuleInput) -> i64, "Counts the existing transactions a rule would match, without saving it.";
 
-    import::csv_preview(bytes: Vec<u8>) -> CsvPreview;
-    import::csv_import(account_id: String, file_name: Option<String>, bytes: Vec<u8>, mapping: CsvMapping) -> ImportResult;
-    import::csv_draft(account_id: String, bytes: Vec<u8>, mapping: CsvMapping) -> ImportDraft;
-    depot_import::trade_csv_preview(bytes: Vec<u8>) -> TradePreview;
-    depot_import::trade_csv_import(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> ImportResult;
-    depot_import::trade_csv_draft(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> TradeDraft;
+    app import::csv_preview(bytes: Vec<u8>) -> CsvPreview, "Reads a bank statement CSV.";
+    app import::csv_import(account_id: String, file_name: Option<String>, bytes: Vec<u8>, mapping: CsvMapping) -> ImportResult, "Imports a bank statement CSV.";
+    app import::csv_draft(account_id: String, bytes: Vec<u8>, mapping: CsvMapping) -> ImportDraft, "Previews a bank statement import.";
+    app depot_import::trade_csv_preview(bytes: Vec<u8>) -> TradePreview, "Reads a broker CSV.";
+    app depot_import::trade_csv_import(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> ImportResult, "Imports a broker CSV.";
+    app depot_import::trade_csv_draft(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> TradeDraft, "Previews a broker import.";
 
-    contracts::list_contracts() -> Vec<Contract>;
-    contracts::save_contract(input: ContractInput) -> String;
-    contracts::delete_contract(id: String) -> ();
-    contracts::contract_overview() -> ContractOverview;
-    contracts::link_contract_transactions(id: String) -> usize;
-    contracts::dismiss_price_change(id: String) -> ();
-    detect::contract_suggestions() -> Vec<Suggestion>;
-    detect::dismiss_suggestion(key: String) -> ();
+    read contracts::list_contracts() -> Vec<Contract>, "Lists contracts such as subscriptions, fixed costs and regular income, with frequency, next due date and monthly amount. amount_cents is negative for costs.";
+    write contracts::save_contract(input: ContractInput) -> String, "Creates a contract (without id) or updates it (with id) and returns its id. frequency is weekly, biweekly, monthly, quarterly, half_yearly, yearly or custom with interval_days. status is active, paused or cancelled. notice_unit is days, weeks or months. Transactions whose counterparty contains match_counterparty belong to the contract.";
+    delete contracts::delete_contract(id: String) -> (), "Deletes a contract.";
+    read contracts::contract_overview() -> ContractOverview, "Monthly costs and income of all active contracts, their number, and payments due in the next 30 days.";
+    write contracts::link_contract_transactions(id: String) -> usize, "Links existing transactions that match the contract's match_counterparty to it and returns how many were linked.";
+    write contracts::dismiss_price_change(id: String) -> (), "Hides the price change notice of a contract.";
+    read detect::contract_suggestions() -> Vec<Suggestion>, "Finds recurring payments of the last two years that are no contract yet. Dismissed suggestions are left out.";
+    write detect::dismiss_suggestion(key: String) -> (), "Hides a contract suggestion for good, by its key.";
 
-    assets::list_securities() -> Vec<Security>;
-    assets::save_security(input: SecurityInput) -> String;
-    assets::delete_security(id: String) -> ();
-    assets::list_trades(security_id: Option<String>) -> Vec<Trade>;
-    assets::save_trade(input: TradeInput) -> String;
-    assets::delete_trade(id: String) -> ();
-    assets::list_prices(security_id: String) -> Vec<Price>;
-    assets::save_price(security_id: String, date: String, price_micros: i64) -> ();
-    assets::delete_price(security_id: String, date: String) -> ();
-    assets::portfolio() -> Portfolio;
-    assets::list_valuations(account_id: String) -> Vec<Valuation>;
-    assets::save_valuation(input: ValuationInput) -> String;
-    assets::delete_valuation(id: String) -> ();
+    read assets::list_securities() -> Vec<Security>, "Lists securities with ISIN, ticker symbol, kind (stock, etf, fund, bond, crypto, commodity or other) and latest price.";
+    write assets::save_security(input: SecurityInput) -> String, "Creates a security (without id) or updates it (with id) and returns its id.";
+    delete assets::delete_security(id: String) -> (), "Deletes a security.";
+    read assets::list_trades(security_id: Option<String>) -> Vec<Trade>, "Lists orders, optionally for one security. kind is buy, sell, dividend or split.";
+    write assets::save_trade(input: TradeInput) -> String, "Creates an order (without id) or updates it (with id) and returns its id. buy and sell need quantity and price_micros. dividend needs amount_cents. split needs quantity as new units per old unit. Selling more than is held is rejected.";
+    delete assets::delete_trade(id: String) -> (), "Deletes an order.";
+    read assets::list_prices(security_id: String) -> Vec<Price>, "Lists the stored prices of a security.";
+    write assets::save_price(security_id: String, date: String, price_micros: i64) -> (), "Stores the price of a security on a date and replaces an existing one.";
+    delete assets::delete_price(security_id: String, date: String) -> (), "Deletes the price of a security on a date.";
+    read assets::portfolio() -> Portfolio, "The depot: open and closed positions with value, unrealized and realized gain, dividends and weight, and the split by kind.";
+    read assets::list_valuations(account_id: String) -> Vec<Valuation>, "Lists the value entries of an account without transactions, such as a property, vehicle or loan.";
+    write assets::save_valuation(input: ValuationInput) -> String, "Creates a value entry (without id) or updates it (with id) and returns its id.";
+    delete assets::delete_valuation(id: String) -> (), "Deletes a value entry.";
 
-    networth::net_worth() -> NetWorth;
-    networth::net_worth_history(range: String) -> Vec<Point>;
+    read networth::net_worth() -> NetWorth, "Current net worth with assets, liabilities, securities and the value of every account.";
+    read networth::net_worth_history(range: String) -> Vec<Point>, "Net worth over time. range is 1m, 3m, 6m, ytd, 1y, 5y or max.";
 }
 
 #[tauri::command]

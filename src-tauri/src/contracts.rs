@@ -191,7 +191,7 @@ pub fn list_contracts(conn: &Connection) -> AppResult<Vec<Contract>> {
     contracts_at(conn, today())
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ContractInput {
     pub id: Option<String>,
     pub name: String,

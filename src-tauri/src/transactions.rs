@@ -75,7 +75,7 @@ fn row(r: &Row) -> rusqlite::Result<Transaction> {
     })
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct TransactionFilter {
     pub search: String,
@@ -210,7 +210,7 @@ pub fn get_transaction(conn: &Connection, id: String) -> AppResult<Transaction> 
         .ok_or_else(|| msg(tr!("Transaction not found", "Buchung nicht gefunden")))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct TransactionInput {
     pub id: Option<String>,
     pub account_id: String,
@@ -396,7 +396,7 @@ pub fn delete_transactions(conn: &Connection, ids: Vec<String>) -> AppResult<usi
     Ok(n)
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct BulkEdit {
     pub ids: Vec<String>,

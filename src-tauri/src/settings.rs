@@ -21,7 +21,7 @@ pub fn set(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
     Ok(())
 }
 
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct Settings {
     pub language: String,
     pub quotes_enabled: bool,
@@ -65,6 +65,29 @@ pub fn save_settings(conn: &Connection, settings: Settings) -> AppResult<Setting
     get_settings(conn)
 }
 
+const MCP_KEY: &str = "mcp_access";
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct McpAccess {
+    pub read_only: bool,
+}
+
+pub fn load_mcp_access(conn: &Connection) -> AppResult<McpAccess> {
+    Ok(match get(conn, MCP_KEY)? {
+        None => McpAccess::default(),
+        Some(json) => serde_json::from_str(&json).unwrap_or(McpAccess { read_only: true }),
+    })
+}
+
+pub fn get_mcp_access(conn: &Connection) -> AppResult<McpAccess> {
+    load_mcp_access(conn)
+}
+
+pub fn save_mcp_access(conn: &Connection, access: McpAccess) -> AppResult<McpAccess> {
+    set(conn, MCP_KEY, &serde_json::to_string(&access)?)?;
+    Ok(access)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +113,21 @@ mod tests {
         assert_eq!((s.language.as_str(), s.quotes_enabled), ("de", true));
         assert!(!s.check_updates);
         crate::i18n::set_language("en");
+    }
+
+    #[test]
+    fn mcp_access_defaults_to_full_and_locks_down_when_broken() {
+        let conn = open_in_memory();
+        assert_eq!(get_mcp_access(&conn).unwrap(), McpAccess::default());
+        save_mcp_access(&conn, McpAccess { read_only: true }).unwrap();
+        assert_eq!(
+            get_mcp_access(&conn).unwrap(),
+            McpAccess { read_only: true }
+        );
+        set(&conn, MCP_KEY, "broken").unwrap();
+        assert_eq!(
+            get_mcp_access(&conn).unwrap(),
+            McpAccess { read_only: true }
+        );
     }
 }

@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- MCP server `midas-mcp` for Claude and other AI assistants, set up under Settings / General / MCP server, with a switch for read-only access
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

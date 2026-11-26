@@ -10,6 +10,8 @@ mod detect;
 mod error;
 mod i18n;
 mod import;
+mod mcp;
+mod mcp_setup;
 mod networth;
 mod quotes;
 mod rules;
@@ -20,6 +22,13 @@ mod updater;
 mod util;
 
 use tauri::Manager;
+
+pub fn run_mcp() {
+    if let Err(e) = mcp::serve_stdio() {
+        eprintln!("[mcp] {e}");
+        std::process::exit(1);
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

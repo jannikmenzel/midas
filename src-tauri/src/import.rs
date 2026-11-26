@@ -281,7 +281,7 @@ pub fn parse_date_any(raw: &str) -> Option<NaiveDate> {
     })
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct CsvMapping {
     pub delimiter: String,
     pub header_row: Option<usize>,

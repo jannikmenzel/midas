@@ -14,7 +14,7 @@ use crate::import::{
 };
 use crate::util::{iso, new_id, now_ts};
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct TradeMapping {
     pub delimiter: String,
     pub decimal: String,

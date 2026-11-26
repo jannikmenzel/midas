@@ -13,6 +13,19 @@ export interface Settings {
   check_updates: boolean;
 }
 
+export interface McpAccess {
+  read_only: boolean;
+}
+
+export interface McpSetup {
+  server_path: string;
+  server_exists: boolean;
+  claude_code_command: string;
+  desktop_config_path: string | null;
+  desktop_configured: boolean;
+  desktop_snippet: string;
+}
+
 export interface Release {
   version: string;
   notes: { title: string; items: string[] }[];
@@ -579,6 +592,11 @@ export const api = {
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   checkUpdate: () => invoke<Release | null>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
+
+  getMcpAccess: () => invoke<McpAccess>("get_mcp_access"),
+  saveMcpAccess: (access: McpAccess) => invoke<McpAccess>("save_mcp_access", { access }),
+  mcpSetup: () => invoke<McpSetup | null>("mcp_setup"),
+  mcpInstallClaudeDesktop: () => invoke<void>("mcp_install_claude_desktop"),
 
   netWorth: () => invoke<NetWorth>("net_worth"),
   netWorthHistory: (range: Range) => invoke<Point[]>("net_worth_history", { range }),

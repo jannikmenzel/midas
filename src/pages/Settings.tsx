@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Plus, Wand2 } from "lucide-react";
-import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type Rule, type RuleInput } from "../lib/api";
+import { Check, Copy, Plus, Wand2 } from "lucide-react";
+import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type McpAccess, type McpSetup, type Rule, type RuleInput } from "../lib/api";
 import { centsToInput, iban, money, parseMoney } from "../lib/format";
 import { useQuery } from "../lib/hooks";
 import { queries, type Query } from "../lib/queries";
@@ -11,7 +11,7 @@ import { AccountSheet, ColorPicker, type AccountTarget } from "../components/Acc
 import { DeleteButton } from "../components/DeleteButton";
 import { RowChevron } from "../components/RowChevron";
 import { UpdateNotes, useUpdate } from "../components/Update";
-import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
+import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
 
 type Tab = "general" | "accounts" | "categories" | "rules";
 
@@ -68,6 +68,7 @@ function General() {
         </div>
       </Card>
       <UpdatesCard checkUpdates={settings.check_updates} onCheckUpdates={(v) => update({ check_updates: v })} />
+      <McpCard />
     </div>
   );
 }
@@ -106,6 +107,121 @@ function UpdatesCard({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; 
         <UpdateNotes update={state} />
       </div>
     </Card>
+  );
+}
+
+function McpCard() {
+  const toast = useToast();
+  const [setup, setSetup] = useState<McpSetup | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const load = () =>
+    api
+      .mcpSetup()
+      .then((s) => {
+        setSetup(s);
+        setError(null);
+      })
+      .catch((e) => setError(errorMessage(e)));
+  useEffect(() => {
+    load();
+  }, []);
+  const install = async () => {
+    setInstalling(true);
+    try {
+      await api.mcpInstallClaudeDesktop();
+      await load();
+      toast.success(t("Added to Claude Desktop. Restart Claude Desktop to use it."));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setInstalling(false);
+    }
+  };
+  if (!setup && !error) return null;
+  const s = setup;
+  return (
+    <Card title={t("MCP server")} actions={s && (s.server_exists ? <Badge tone="pos">{t("Available")}</Badge> : <Badge tone="warn">{t("Not found")}</Badge>)}>
+      <div className="flex flex-col gap-4 p-4">
+        {error && <ErrorNote message={error} />}
+        {s && !s.server_exists && (
+          <p className="text-xs text-warn">{t("midas-mcp was not found next to the app. In development, build it with: cargo build --bin midas-mcp")}</p>
+        )}
+        <McpAccessSection />
+        {s && (
+          <>
+            <Section title="Claude Desktop">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant={s.desktop_configured ? undefined : "primary"} loading={installing} disabled={!s.server_exists} onClick={install}>
+                  {s.desktop_configured ? t("Add again") : t("Add to Claude Desktop")}
+                </Button>
+                {s.desktop_configured ? <Badge tone="pos">{t("Configured")}</Badge> : <Badge>{t("Not configured")}</Badge>}
+              </div>
+              <p className="text-xs text-muted">{t("Or add this to the configuration file yourself:")}</p>
+              {s.desktop_config_path && (
+                <code className="block text-xs text-muted" data-selectable>
+                  {s.desktop_config_path}
+                </code>
+              )}
+              <CopyBlock text={s.desktop_snippet} />
+            </Section>
+            <Section title="Claude Code">
+              <p className="text-xs text-muted">{t("Run in the terminal:")}</p>
+              <CopyBlock text={s.claude_code_command} />
+            </Section>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function McpAccessSection() {
+  const toast = useToast();
+  const [access, setAccess] = useState<McpAccess | null>(null);
+  useEffect(() => {
+    api.getMcpAccess().then(setAccess).catch((e) => toast.error(errorMessage(e)));
+  }, []);
+  if (!access) return null;
+  const update = async (patch: Partial<McpAccess>) => {
+    const previous = access;
+    const next = { ...access, ...patch };
+    setAccess(next);
+    try {
+      setAccess(await api.saveMcpAccess(next));
+    } catch (e) {
+      setAccess(previous);
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <Section title={t("Access")}>
+      <Toggle
+        checked={access.read_only}
+        onChange={(v) => update({ read_only: v })}
+        label={t("Read only")}
+        hint={t("AI assistants can read your data but cannot create, change or delete anything.")}
+      />
+    </Section>
+  );
+}
+
+function CopyBlock({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="flex items-start gap-2">
+      <pre className="min-w-0 flex-1 overflow-x-auto rounded-md bg-subtle px-2.5 py-2 text-xs" data-selectable>
+        {text}
+      </pre>
+      <Button icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} onClick={copy}>
+        {copied ? t("Copied") : t("Copy")}
+      </Button>
+    </div>
   );
 }
 
