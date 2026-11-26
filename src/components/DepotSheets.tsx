@@ -45,7 +45,7 @@ function Prices({ security }: { security: Security }) {
         <Field label={t("Price per unit")}>
           <Input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0,00" />
         </Field>
-        <Button icon={<Plus className="size-3.5" />} onClick={add}>
+        <Button icon={<Plus className="size-3.5" />} onClick={add} collapse>
           {t("Add")}
         </Button>
       </div>
