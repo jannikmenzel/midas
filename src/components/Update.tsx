@@ -126,6 +126,10 @@ export function UpdateHint({ update, onOpen, className }: { update: UpdateState;
   );
 }
 
+function inline(text: string) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i} className="font-semibold">{part}</strong> : part));
+}
+
 export function UpdateNotes({ update }: { update: UpdateState }) {
   const release = update.available;
   if (!release) return null;
@@ -142,7 +146,7 @@ export function UpdateNotes({ update }: { update: UpdateState }) {
             {section.items.map((item, j) => (
               <li key={j} className="flex gap-2 text-body">
                 <span className="mt-2 size-1 shrink-0 rounded-full bg-muted" />
-                <span>{item}</span>
+                <span>{inline(item)}</span>
               </li>
             ))}
           </ul>
