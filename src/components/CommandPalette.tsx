@@ -16,6 +16,7 @@ interface Item {
   title: string;
   subtitle?: string | null;
   meta?: string;
+  note?: string;
   icon: ReactNode;
   run: () => void;
 }
@@ -97,7 +98,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               group: t("Transactions"),
               title: tx.counterparty || tx.purpose || t("Transaction"),
               subtitle: tx.counterparty ? tx.purpose : null,
-              meta: `${date(tx.date)} · ${money(tx.amount_cents, tx.currency)}`,
+              meta: money(tx.amount_cents, tx.currency),
+              note: date(tx.date),
               icon: <ArrowLeftRight className="size-4" />,
               run: () => navigate("transactions", compact ? { open: tx.id } : { search: query.trim(), open: tx.id }),
             })),
@@ -194,7 +196,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                     <span className="block truncate text-body">{it.title}</span>
                     {it.subtitle && <span className="block truncate text-xs text-muted">{it.subtitle}</span>}
                   </span>
-                  {it.meta && <span className="tabular-nums shrink-0 text-xs text-muted">{it.meta}</span>}
+                  {it.meta && (
+                    <span className="flex shrink-0 flex-col items-end text-xs text-muted tabular-nums">
+                      <span>{it.meta}</span>
+                      {it.note && <span>{it.note}</span>}
+                    </span>
+                  )}
                 </button>
               </li>
             );
