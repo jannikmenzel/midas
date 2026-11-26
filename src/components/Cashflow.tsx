@@ -142,8 +142,15 @@ export function CashflowChart({
                   <g opacity={hover === i || (on && hover === null) ? 1 : on ? 0.55 : 0.3}>
                     {income && <GrainBar d={income} fill="url(#bar-income)" />}
                     {expenses && <GrainBar d={expenses} fill="url(#bar-expenses)" />}
-                    {(hover === i || (i % labelEvery === 0 && (hover === null || Math.abs(i - hover) >= labelEvery))) && (
-                      <text x={groupX(i) + groupW / 2} y={height - 5} textAnchor="middle" fontSize={11} fill={hover === i ? "var(--fg)" : "var(--muted)"}>
+                    {i % labelEvery === 0 && (
+                      <text
+                        x={groupX(i) + groupW / 2}
+                        y={height - 5}
+                        textAnchor="middle"
+                        fontSize={11}
+                        fontWeight={hover === i ? 600 : undefined}
+                        fill={hover === i ? "var(--fg)" : "var(--muted)"}
+                      >
                         {monthLabel(m.month)}
                       </text>
                     )}
