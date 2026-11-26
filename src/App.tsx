@@ -259,7 +259,6 @@ export default function App() {
             className="content min-h-0 min-w-0 flex-1 overflow-y-scroll"
           >
             <div key={visit} className="anim-page mx-auto w-full max-w-[1240px] px-4 pt-2 pb-28 md:px-6 md:py-6">
-              <UpdateHint update={update} onOpen={() => go("settings")} className="mb-3 md:hidden" />
               {page}
             </div>
           </main>
@@ -281,11 +280,16 @@ export default function App() {
               >
                 <span
                   className={cx(
-                    "flex h-8 w-14 items-center justify-center rounded-full border transition-[background-color,border-color] duration-200 group-active:scale-95",
+                    "relative flex h-8 w-14 items-center justify-center rounded-full border transition-[background-color,border-color] duration-200 group-active:scale-95",
                     active ? "nav-active" : "border-transparent",
                   )}
                 >
                   <n.icon className="size-5" strokeWidth={active ? 2 : 1.75} />
+                  {n.route === "settings" && update.hinted && (
+                    <span className="absolute top-1 right-3.5 size-2 rounded-full bg-info">
+                      <span className="sr-only">{t("Update available")}</span>
+                    </span>
+                  )}
                 </span>
                 <span className="max-w-full truncate px-0.5">{n.label}</span>
               </button>
