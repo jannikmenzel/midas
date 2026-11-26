@@ -93,7 +93,7 @@ function HoldingRow({ h, onOpen }: { h: Holding; onOpen: () => void }) {
       <button type="button" onClick={onOpen} className={cx(HOLDING_COLS, "w-full items-baseline py-2.5 text-left hover:bg-subtle")}>
         <span className="min-w-0">
           <span className="block truncate text-body font-medium">{h.name}</span>
-          <span className="flex gap-2 truncate text-xs text-muted max-md:hidden">
+          <span className="flex gap-2 truncate text-xs text-muted">
             <span>{SECURITY_KINDS[h.kind]}</span>
             <span className="tabular">
               {quantity(h.quantity)} {t("units")}
