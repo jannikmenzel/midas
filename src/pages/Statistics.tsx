@@ -86,7 +86,7 @@ function CategoryCard({ title, items, side, period }: { title: string; items: Ca
                       style={{ width: `${(i.avg / max) * 100}%`, minWidth: 6, backgroundColor: i.color ?? "var(--muted)" }}
                     />
                   </span>
-                  <span className="tabular w-24 shrink-0 text-right text-xs text-muted">± {cents(i.stdev)}</span>
+                  <span className="tabular min-w-24 shrink-0 text-right text-xs whitespace-nowrap text-muted">± {cents(i.stdev)}</span>
                 </span>
               </button>
             </li>

@@ -259,7 +259,7 @@ export function Kpi({
     >
       <span className="text-xs text-muted">{label}</span>
       <span className="mt-auto flex flex-col gap-1">
-        <span className={cx("tabular text-xl font-semibold tracking-tight", tone === "pos" && "text-pos", tone === "neg" && "text-neg", tone === "warn" && "text-warn")}>
+        <span className={cx("tabular text-xl font-semibold tracking-tight whitespace-nowrap max-md:text-lg", tone === "pos" && "text-pos", tone === "neg" && "text-neg", tone === "warn" && "text-warn")}>
           {value}
         </span>
         {sub && <span className="text-xs text-muted">{sub}</span>}
