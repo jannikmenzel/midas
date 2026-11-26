@@ -214,6 +214,7 @@ export const de = {
   "Light": "Hell",
   "Dark": "Dunkel",
   "Price service": "Kursdienst",
+  "Daily prices for your securities, looked up by ISIN": "Tageskurse für deine Wertpapiere, gesucht über die ISIN",
   "Fetch prices from Yahoo Finance": "Kurse von Yahoo Finance abrufen",
   "No accounts yet": "Noch keine Konten",
   "Edit category": "Kategorie bearbeiten",

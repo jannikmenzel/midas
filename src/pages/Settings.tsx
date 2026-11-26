@@ -61,6 +61,8 @@ function General() {
               checked={settings.quotes_enabled}
               onChange={(v) => update({ quotes_enabled: v })}
               label={t("Fetch prices from Yahoo Finance")}
+              hint={t("Daily prices for your securities, looked up by ISIN")}
+              desktopHint
             />
           </Section>
         </div>
@@ -94,6 +96,7 @@ function UpdatesCard({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; 
           onChange={onCheckUpdates}
           label={t("Check for updates automatically")}
           hint={t("Checks GitHub for new releases at startup and every six hours")}
+          desktopHint
         />
         <div>
           <Button loading={checking} onClick={check}>
