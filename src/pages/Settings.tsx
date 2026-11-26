@@ -63,16 +63,14 @@ function General() {
               label={t("Fetch prices from Yahoo Finance")}
             />
           </Section>
-          <Section title={t("Updates")}>
-            <Updates checkUpdates={settings.check_updates} onCheckUpdates={(v) => update({ check_updates: v })} />
-          </Section>
         </div>
       </Card>
+      <UpdatesCard checkUpdates={settings.check_updates} onCheckUpdates={(v) => update({ check_updates: v })} />
     </div>
   );
 }
 
-function Updates({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; onCheckUpdates: (v: boolean) => void }) {
+function UpdatesCard({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; onCheckUpdates: (v: boolean) => void }) {
   const toast = useToast();
   const state = useUpdate();
   const [checking, setChecking] = useState(false);
@@ -89,21 +87,22 @@ function Updates({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; onCh
     }
   };
   return (
-    <div className="flex flex-col gap-4">
-      <Toggle
-        checked={checkUpdates}
-        onChange={onCheckUpdates}
-        label={t("Check for updates automatically")}
-        hint={t("Checks GitHub for new releases at startup and every six hours")}
-      />
-      <div className="flex items-center gap-3">
-        <Button loading={checking} onClick={check}>
-          {t("Check now")}
-        </Button>
-        {state.current && <Badge>{t("Version {current}", { current: state.current })}</Badge>}
+    <Card title={t("Updates")} actions={state.current && <Badge>{t("Version {current}", { current: state.current })}</Badge>}>
+      <div className="flex flex-col gap-4 p-4">
+        <Toggle
+          checked={checkUpdates}
+          onChange={onCheckUpdates}
+          label={t("Check for updates automatically")}
+          hint={t("Checks GitHub for new releases at startup and every six hours")}
+        />
+        <div>
+          <Button loading={checking} onClick={check}>
+            {t("Check now")}
+          </Button>
+        </div>
+        <UpdateNotes update={state} />
       </div>
-      <UpdateNotes update={state} />
-    </div>
+    </Card>
   );
 }
 
