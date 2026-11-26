@@ -6,9 +6,17 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-26
+
 ### Added
 
 - Statistics page with average income and spending per month, savings rate, month-to-month swings, a breakdown by category and the biggest payees and payers. On phones it opens from the cash flow chart on the overview
+- On phones a + button in the header adds a booking or imports a bank statement
+
+### Fixed
+
+- The Midas logo no longer lingers over the overview at startup on phones. The overview shows placeholders while data loads instead of waiting behind the splash
+- Month labels in the cash flow chart no longer overlap while hovering, and the tooltip stays inside the chart
 
 ## [0.1.1] - 2026-11-26
 
