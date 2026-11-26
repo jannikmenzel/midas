@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { money, monthLabel } from "../lib/format";
 import { t } from "../lib/i18n";
 import { TOUCH_QUERY, useCompact, useMedia } from "../lib/platform";
@@ -55,6 +55,8 @@ export function CashflowChart({
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const tip = useRef<HTMLDivElement>(null);
+  const [tipW, setTipW] = useState(176);
   const compact = useCompact();
   const touch = useMedia(TOUCH_QUERY);
   const short = compact || touch;
@@ -78,6 +80,10 @@ export function CashflowChart({
   const groupX = (i: number) => pad.left + i * groupW;
   const labelEvery = Math.ceil(n / Math.max(1, Math.floor(plotW / 48)));
   const tipLeft = hover !== null && groupX(hover) + groupW / 2 > width / 2;
+  const tipX = hover === null ? 0 : Math.max(0, Math.min(width - tipW, tipLeft ? groupX(hover) - 6 - tipW : groupX(hover) + groupW + 6));
+  useLayoutEffect(() => {
+    if (tip.current) setTipW(tip.current.offsetWidth);
+  }, [hover]);
   const active = hover !== null ? months[hover] : null;
 
   return (
@@ -136,7 +142,7 @@ export function CashflowChart({
                   <g opacity={hover === i || (on && hover === null) ? 1 : on ? 0.55 : 0.3}>
                     {income && <GrainBar d={income} fill="url(#bar-income)" />}
                     {expenses && <GrainBar d={expenses} fill="url(#bar-expenses)" />}
-                    {(i % labelEvery === 0 || hover === i) && (
+                    {(hover === i || (i % labelEvery === 0 && (hover === null || Math.abs(i - hover) >= labelEvery))) && (
                       <text x={groupX(i) + groupW / 2} y={height - 5} textAnchor="middle" fontSize={11} fill={hover === i ? "var(--fg)" : "var(--muted)"}>
                         {monthLabel(m.month)}
                       </text>
@@ -151,7 +157,8 @@ export function CashflowChart({
         {active && hover !== null && (
           <div
             className="floating pointer-events-none absolute top-1 z-10 min-w-44 rounded-md border border-line bg-panel px-2.5 py-2 text-xs"
-            style={tipLeft ? { right: width - groupX(hover) + 6 } : { left: groupX(hover) + groupW + 6 }}
+            ref={tip}
+            style={{ left: tipX }}
           >
             <div className="mb-1 font-medium">{monthLabel(active.month)}</div>
             <TipRow label={t("Income")} value={money(active.revenue_cents, currency)} marker={<Swatch color={INCOME} />} />
