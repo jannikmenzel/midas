@@ -54,7 +54,11 @@ export function afterBack(run: () => void) {
 export function openOverlay(close: () => void): number {
   const token = ++seq;
   overlays.push({ token, close });
-  window.history.pushState({ ...current(), overlay: token }, "");
+  const push = () => {
+    if (overlays.some((o) => o.token === token)) window.history.pushState({ ...current(), overlay: token }, "");
+  };
+  if (skip > 0) waiting.push(push);
+  else push();
   return token;
 }
 
