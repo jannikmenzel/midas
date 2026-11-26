@@ -1,4 +1,4 @@
-const OUT_MS = 440;
+const OUT_MS = 520;
 const REVEAL_AFTER_MS = 120;
 
 let shown = !document.getElementById("splash");

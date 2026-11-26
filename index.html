@@ -102,7 +102,10 @@
       }
       #splash.out {
         pointer-events: none;
-        animation: splash-out 440ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        animation: splash-out 360ms cubic-bezier(0.4, 0, 0.2, 1) 160ms forwards;
+      }
+      #splash.out > * {
+        animation: splash-out 160ms ease-in forwards;
       }
       @keyframes splash-fade {
         from {

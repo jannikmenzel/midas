@@ -6,7 +6,7 @@ import { cx, ErrorNote, PrivacyToggle } from "./components/ui";
 import { isLang, lang, setLang, t } from "./lib/i18n";
 import { dismissSplash } from "./lib/splash";
 import { isMasked, usePrivacy } from "./lib/privacy";
-import { IS_MAC, keys } from "./lib/platform";
+import { IS_MAC, isTouch, keys } from "./lib/platform";
 import { navigateTo, startHistory } from "./lib/history";
 import { prefetch } from "./lib/hooks";
 import { laterQueries, startQueries } from "./lib/queries";
@@ -96,6 +96,7 @@ export default function App() {
   const ready = Boolean(settings);
   useEffect(() => {
     if (!ready) return;
+    if (isTouch()) return setWarm(true);
     let live = true;
     Promise.race([prefetch(startQueries()), new Promise((resolve) => setTimeout(resolve, 1500))]).then(() => {
       if (live) setWarm(true);
