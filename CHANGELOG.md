@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-26
+
+### Fixed
+
+- macOS no longer reports the app as damaged after download. It is still not notarized, so the first launch needs **Open Anyway**
+- Android 16 and later no longer show a compatibility warning. The native library is now aligned to 16 KB pages
+- Smoother start on phones: no white flash before the splash, and the splash waits for its own animation before it fades out over the finished page
+
 ## [0.1.0] - 2026-11-26
 
 ### Added
