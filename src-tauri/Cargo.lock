@@ -2325,7 +2325,7 @@ dependencies = [
 
 [[package]]
 name = "midas"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "csv",

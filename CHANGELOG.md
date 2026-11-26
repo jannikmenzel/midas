@@ -6,9 +6,24 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-26
+
 ### Added
 
 - MCP server `midas-mcp` for Claude and other AI assistants, set up under Settings / General / MCP server, with a switch for read-only access
+- On phones you dismiss a suggested contract by swiping it away. The button to add it is now a + in front of the name
+
+### Changed
+
+- Updates have their own card in the settings, and the price service says what it fetches
+- On phones an available update shows as a dot on the Settings tab instead of a card above every page
+- On phones the time range in the statistics spans the full width, and depot positions show their type and units
+- Search results show the date below the amount
+
+### Fixed
+
+- Amounts in the statistics cards no longer break onto a second line
+- Hovering the cash flow chart no longer hides the month labels next to it. The hovered month turns bold instead
 
 ## [0.2.0] - 2026-11-26
 
