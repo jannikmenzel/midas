@@ -9,7 +9,7 @@ import { categoryName, FREQUENCIES, translated } from "../lib/labels";
 import { dataChanged, useApp, useDataChanged } from "../lib/nav";
 import { ContractSheet, type ContractTarget } from "../components/ContractSheet";
 import { RowChevron } from "../components/RowChevron";
-import { Amount, AnimatedMoney, Badge, Button, Card, CategoryDot, Empty, IconButton, Kpi, PageHeader, Placeholder, Skeleton, Tabs, useToast } from "../components/ui";
+import { Amount, AnimatedMoney, Badge, Card, CategoryDot, Empty, IconButton, Kpi, PageHeader, Placeholder, Skeleton, Tabs, useToast } from "../components/ui";
 
 type View = "costs" | "income" | "inactive";
 
@@ -62,6 +62,91 @@ function ContractRow({ c, onOpen }: { c: Contract; onOpen: () => void }) {
   );
 }
 
+const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+
+function SuggestionRow({ s, onAccept, onDismiss }: { s: Suggestion; onAccept: (s: Suggestion) => void; onDismiss: (s: Suggestion) => void }) {
+  const [dx, setDx] = useState(0);
+  const [phase, setPhase] = useState<"idle" | "drag" | "out" | "collapse">("idle");
+  const drag = useRef<{ x: number; y: number; width: number; active: boolean; t: number; v: number } | null>(null);
+  const moved = useRef(false);
+  const width = drag.current?.width || 1;
+  const end = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d?.active) return;
+    if (Math.abs(dx) > d.width * 0.4 || (Math.abs(d.v) > 0.6 && Math.sign(d.v) === Math.sign(dx))) {
+      setDx(Math.sign(dx) * d.width);
+      setPhase("out");
+      setTimeout(() => setPhase("collapse"), 200);
+      setTimeout(() => onDismiss(s), 420);
+    } else {
+      setDx(0);
+      setPhase("idle");
+    }
+  };
+  const fade = phase === "out" || phase === "collapse" ? 0 : 1 - Math.min(Math.abs(dx) / width, 1) * 0.6;
+  return (
+    <li
+      className="grid overflow-hidden border-b border-line last:rounded-b-[9px] last:border-0"
+      style={{ gridTemplateRows: phase === "collapse" ? "0fr" : "1fr", transition: `grid-template-rows 220ms ${EASE}` }}
+    >
+      <div className="min-h-0">
+        <div
+          className="flex touch-pan-y items-center gap-3 px-4 py-2.5"
+          style={{
+            transform: `translateX(${dx}px)`,
+            opacity: fade,
+            transition: phase === "drag" ? "none" : `transform 200ms ${EASE}, opacity 200ms ${EASE}`,
+          }}
+          onPointerDown={(e) => {
+            moved.current = false;
+            drag.current = e.pointerType === "mouse" ? null : { x: e.clientX, y: e.clientY, width: e.currentTarget.offsetWidth, active: false, t: e.timeStamp, v: 0 };
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d) return;
+            const mx = e.clientX - d.x;
+            const my = e.clientY - d.y;
+            if (!d.active) {
+              if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) drag.current = null;
+              else if (Math.abs(mx) > 10) {
+                d.active = true;
+                moved.current = true;
+                setPhase("drag");
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }
+              return;
+            }
+            const dt = e.timeStamp - d.t;
+            if (dt > 0) d.v = (mx - dx) / dt;
+            d.t = e.timeStamp;
+            setDx(mx);
+          }}
+          onPointerUp={end}
+          onPointerCancel={end}
+          onClickCapture={(e) => {
+            if (moved.current) e.stopPropagation();
+          }}
+        >
+          <IconButton label={t("Add")} onClick={() => onAccept(s)} className="bg-subtle hover:bg-line">
+            <Plus className="size-3.5" />
+          </IconButton>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body">{s.name}</span>
+            <span className="block truncate text-xs text-muted">
+              {FREQUENCIES[s.frequency]} · {t("{n} payments", { n: s.count })}
+            </span>
+          </span>
+          <Amount cents={s.amount_cents} className="text-body" />
+          <IconButton label={t("Dismiss")} onClick={() => onDismiss(s)} className="bg-subtle hover:bg-line touch:hidden">
+            <X className="size-3.5" />
+          </IconButton>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 function Suggestions({ items, onAccept, onDismiss }: { items: Suggestion[]; onAccept: (s: Suggestion) => void; onDismiss: (s: Suggestion) => void }) {
   const [all, setAll] = useState(false);
   if (!items.length) return null;
@@ -70,21 +155,7 @@ function Suggestions({ items, onAccept, onDismiss }: { items: Suggestion[]; onAc
     <Card title={t("Recurring payments found")}>
       <ul>
         {shown.map((s) => (
-          <li key={s.key} className="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-0">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-body">{s.name}</span>
-              <span className="block truncate text-xs text-muted">
-                {FREQUENCIES[s.frequency]} · {t("{n} payments", { n: s.count })}
-              </span>
-            </span>
-            <Amount cents={s.amount_cents} className="text-body" />
-            <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => onAccept(s)}>
-              {t("Add")}
-            </Button>
-            <IconButton label={t("Dismiss")} onClick={() => onDismiss(s)}>
-              <X className="size-3.5" />
-            </IconButton>
-          </li>
+          <SuggestionRow key={s.key} s={s} onAccept={onAccept} onDismiss={onDismiss} />
         ))}
       </ul>
       {items.length > 3 && (
