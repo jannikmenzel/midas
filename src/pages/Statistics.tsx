@@ -182,7 +182,7 @@ export default function Statistics() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("Statistics")} subtitle={subtitle} actions={<div className="max-md:hidden">{picker}</div>} />
-      <div className="-mt-1 flex md:hidden" role="group" aria-label={t("Time range")}>
+      <div className="-mt-1 flex md:hidden [&>*]:flex-1" role="group" aria-label={t("Time range")}>
         {picker}
       </div>
       {flow.data && !hasData ? (

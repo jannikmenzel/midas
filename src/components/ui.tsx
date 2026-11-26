@@ -401,7 +401,7 @@ export function Segmented<T extends string>({ items, value, onChange }: { items:
           key={it.value}
           type="button"
           onClick={() => onChange(it.value)}
-          className={cx("rounded px-2 py-0.5 touch:px-3 touch:py-1.5", value === it.value ? "raised bg-panel font-medium text-fg" : "text-muted hover:text-fg")}
+          className={cx("grow rounded px-2 py-0.5 touch:px-3 touch:py-1.5", value === it.value ? "raised bg-panel font-medium text-fg" : "text-muted hover:text-fg")}
         >
           {it.label}
         </button>
