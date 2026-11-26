@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Statistics page with average income and spending per month, savings rate, month-to-month swings, a breakdown by category and the biggest payees and payers. On phones it opens from the cash flow chart on the overview
+
 ## [0.1.1] - 2026-11-26
 
 ### Fixed

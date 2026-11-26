@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeftRight, Clock, Diff, Plus, Shapes, Upload, Wallet, X } from "lucide-react";
 import { api, errorMessage, type Transaction, type TransactionFilter, type TransactionKind } from "../lib/api";
-import { money, PERIODS, periodRange, type PeriodKey } from "../lib/format";
+import { date, money, PERIODS, periodRange, type PeriodKey } from "../lib/format";
 import { useAsync, useDebounced, useQuery } from "../lib/hooks";
 import { queries } from "../lib/queries";
 import { locale, t } from "../lib/i18n";
@@ -189,7 +189,8 @@ export default function Transactions() {
   const more = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState(params.search ?? "");
   const showSearch = !compact || Boolean(search);
-  const [period, setPeriod] = useState<PeriodKey>((params.period as PeriodKey) ?? "all");
+  const custom = params.from && params.to ? { from: params.from, to: params.to } : null;
+  const [period, setPeriod] = useState<PeriodKey | "custom">(custom ? "custom" : ((params.period as PeriodKey) ?? "all"));
   const [kinds, setKinds] = useState<TransactionKind[]>(params.direction === "in" || params.direction === "out" ? [params.direction] : []);
   const [categoryIds, setCategoryIds] = useState<string[]>(params.uncategorized === "1" ? [NONE] : params.category ? [params.category] : []);
   const [accountIds, setAccountIds] = useState<string[]>(params.account ? [params.account] : []);
@@ -199,7 +200,7 @@ export default function Transactions() {
   const [importing, setImporting] = useState(params.import === "1");
   const debounced = useDebounced(search);
 
-  const range = period === "all" ? null : periodRange(period);
+  const range = period === "custom" ? custom : period === "all" ? null : periodRange(period);
   const filter: TransactionFilter = {
     search: debounced,
     account_ids: accountIds,
@@ -308,6 +309,7 @@ export default function Transactions() {
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search…")} enterKeyHint="search" className="w-full sm:w-auto sm:min-w-48 sm:flex-1" />
         )}
         <Select value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label={t("Period")}>
+          {custom && <option value="custom">{t("{from} to {to}", { from: date(custom.from), to: date(custom.to) })}</option>}
           {PERIODS.map((p) => (
             <option key={p.key} value={p.key}>
               {p.label}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowLeftRight, Eye, EyeOff, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, Wallet } from "lucide-react";
+import { ArrowLeftRight, ChartColumn, Eye, EyeOff, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, Wallet } from "lucide-react";
 import { api, type Account, type Contract, type Transaction } from "../lib/api";
 import { date, money } from "../lib/format";
 import { useDebounced } from "../lib/hooks";
@@ -25,6 +25,7 @@ const PAGES: { route: Route; label: string; icon: ReactNode }[] = [
   { route: "transactions", label: t("Transactions"), icon: <ArrowLeftRight className="size-4" /> },
   { route: "contracts", label: t("Contracts"), icon: <Repeat className="size-4" /> },
   { route: "wealth", label: t("Wealth"), icon: <Landmark className="size-4" /> },
+  { route: "statistics", label: t("Statistics"), icon: <ChartColumn className="size-4" /> },
   { route: "settings", label: t("Settings"), icon: <SettingsIcon className="size-4" /> },
 ];
 

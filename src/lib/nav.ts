@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 import type { Release, Settings } from "./api";
 
-export type Route = "overview" | "transactions" | "contracts" | "wealth" | "settings";
+export type Route = "overview" | "statistics" | "transactions" | "contracts" | "wealth" | "settings";
 export type RouteParams = Record<string, string>;
 export type Theme = "system" | "light" | "dark";
 

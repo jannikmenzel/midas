@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { money, monthLabel } from "../lib/format";
 import { t } from "../lib/i18n";
 import { TOUCH_QUERY, useCompact, useMedia } from "../lib/platform";
@@ -45,11 +45,13 @@ export function CashflowChart({
   highlight,
   currency,
   height = 240,
+  action,
 }: {
   months: MonthRow[];
   highlight: (month: string) => boolean;
   currency: string;
   height?: number;
+  action?: ReactNode;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -89,6 +91,7 @@ export function CashflowChart({
           <Swatch color={EXPENSES} />
           {t("Expenses")}
         </span>
+        {action && <div className="-my-1 -mr-2 ml-auto">{action}</div>}
       </div>
       <div ref={ref} className="relative" style={{ height }}>
         {width > 0 && (

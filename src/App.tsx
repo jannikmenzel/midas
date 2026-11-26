@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeftRight, Landmark, LayoutDashboard, Repeat, Search, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Repeat, Search, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
 import { api, errorMessage, type Settings } from "./lib/api";
 import { AppContext, type Route, type RouteParams, type Theme } from "./lib/nav";
 import { cx, ErrorNote, PrivacyToggle } from "./components/ui";
@@ -13,6 +13,7 @@ import { laterQueries, startQueries } from "./lib/queries";
 import { CommandPalette } from "./components/CommandPalette";
 import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
 import Overview from "./pages/Overview";
+import Statistics from "./pages/Statistics";
 import Transactions from "./pages/Transactions";
 import Contracts from "./pages/Contracts";
 import Wealth from "./pages/Wealth";
@@ -25,6 +26,10 @@ const NAV: { route: Route; label: string; icon: LucideIcon }[] = [
   { route: "wealth", label: t("Wealth"), icon: Landmark },
   { route: "settings", label: t("Settings"), icon: SettingsIcon },
 ];
+
+const RAIL = [...NAV.slice(0, 4), { route: "statistics" as const, label: t("Statistics"), icon: ChartColumn }];
+
+const tabFor = (route: Route): Route => (route === "statistics" ? "overview" : route);
 
 const ONE_SHOT = new Set(["new", "import", "open"]);
 
@@ -182,6 +187,8 @@ export default function App() {
     switch (route) {
       case "overview":
         return <Overview />;
+      case "statistics":
+        return <Statistics />;
       case "transactions":
         return <Transactions />;
       case "contracts":
@@ -221,7 +228,7 @@ export default function App() {
         <div className="flex min-h-0 flex-1">
           <aside className="rail mb-2 ml-2 hidden w-[224px] shrink-0 flex-col overflow-hidden rounded-[10px] border md:flex">
             <nav className="flex flex-1 flex-col gap-0.5 px-2 pt-2" aria-label={t("Main navigation")}>
-              {NAV.filter((n) => n.route !== "settings").map((n) => (
+              {RAIL.map((n) => (
                 <NavButton key={n.route} active={route === n.route} onClick={() => go(n.route)} icon={<n.icon className="size-4" />} label={n.label} />
               ))}
             </nav>
@@ -248,12 +255,12 @@ export default function App() {
           className="tabbar glass fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t px-1 pb-[env(safe-area-inset-bottom)] md:hidden"
         >
           {NAV.map((n) => {
-            const active = route === n.route;
+            const active = tabFor(route) === n.route;
             return (
               <button
                 key={n.route}
                 type="button"
-                onClick={() => (active ? mainRef.current?.scrollTo({ top: 0, behavior: "smooth" }) : go(n.route))}
+                onClick={() => (route === n.route ? mainRef.current?.scrollTo({ top: 0, behavior: "smooth" }) : go(n.route))}
                 aria-current={active ? "page" : undefined}
                 className={cx("group flex min-w-0 flex-col items-center gap-1 pt-2 pb-2 text-[11px] tracking-[-0.01em]", active ? "font-medium text-fg" : "text-fg/60")}
               >

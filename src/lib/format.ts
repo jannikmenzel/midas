@@ -74,7 +74,7 @@ export function relativeTime(ts: string): string {
   return dateTime(ts);
 }
 
-function isoDate(d: Date): string {
+export function isoDate(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");

@@ -141,3 +141,39 @@ test("contract price changes can be dismissed and payments opened, added and unl
   const txSheet = dialogs[dialogs.length - 1];
   expect(await within(txSheet).findByDisplayValue(/19[.,]99/)).toBeTruthy();
 });
+
+test("opens statistics from the overview and averages completed months", async () => {
+  const month = (offset: number) => {
+    const d = new Date();
+    const m = new Date(d.getFullYear(), d.getMonth() + offset, 1);
+    return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
+  };
+  data.list_accounts = [account];
+  data.cashflow = [
+    { month: month(-2), income_cents: 300000, expense_cents: 200000 },
+    { month: month(-1), income_cents: 300000, expense_cents: 280000 },
+    { month: month(0), income_cents: 999900, expense_cents: 999900 },
+  ];
+  data.category_flow = [
+    { month: month(-1), id: "food", name: "Food", color: "#c27c3a", builtin: false, income_cents: 0, expense_cents: 48000 },
+    { month: month(-1), id: "salary", name: "Salary", color: "#2b7c64", builtin: false, income_cents: 300000, expense_cents: 0 },
+  ];
+  data.top_counterparties = [{ name: "Rewe", income_cents: 0, expense_cents: 48000, count: 6 }];
+  renderApp();
+  const chart = await screen.findByRole("region", { name: "Income and spending" });
+  fireEvent.click(await within(chart).findByRole("button", { name: /Statistics/ }));
+  expect(await screen.findByRole("heading", { name: "Statistics" })).toBeTruthy();
+  expect(await screen.findByText("€500.00")).toBeTruthy();
+  expect(screen.getByText("20 %")).toBeTruthy();
+  expect(await screen.findByText("€40.00")).toBeTruthy();
+  expect(await screen.findByText("Rewe")).toBeTruthy();
+  const tabs = screen.getAllByRole("navigation", { name: "Main navigation" })[1];
+  expect(within(tabs).getByRole("button", { name: /Overview/ }).getAttribute("aria-current")).toBe("page");
+  fireEvent.click(screen.getByRole("button", { name: /Food/ }));
+  await waitFor(() =>
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith(
+      "list_transactions",
+      expect.objectContaining({ filter: expect.objectContaining({ from: `${month(-12)}-01`, category_ids: ["food"], kinds: ["out"] }) }),
+    ),
+  );
+});

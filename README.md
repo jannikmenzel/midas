@@ -30,6 +30,7 @@ SQLite database on your device. It is the personal-finance sibling of [Midnight]
 | Area | What it covers |
 | --- | --- |
 | Overview | Net worth, income and spending this month compared to last month, spending by category, cash flow, contract payments due in the next 30 days |
+| Statistics | Average income and spending per month, savings rate, how much each month varies, spending and income by category, biggest payees and payers. Over 6 or 12 months, a calendar year or all time, counting full months only |
 | Transactions | All accounts in one list, search and filters by period, account, category and type, transfers between your own accounts, pending bookings, bulk category changes |
 | Import | CSV exports from banks and brokers. Columns, header row, number format and encoding are detected automatically. The preview shows the bookings as they will be saved, with their category, or the raw table with a picker above each column. Entries already in the account are recognised, whatever source they came from |
 | Categories | Built-in categories with subcategories, your own categories, rules by recipient, purpose, IBAN, account or amount |

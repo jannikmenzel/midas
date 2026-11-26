@@ -77,6 +77,7 @@ function SpendingCard() {
 }
 
 function CashflowSection() {
+  const { go } = useApp();
   const now = new Date();
   const from = cashflowStart();
   const flow = useQuery(queries.cashflow());
@@ -96,7 +97,7 @@ function CashflowSection() {
         ) : flow.data.length === 0 ? (
           <Empty title={t("No transactions yet")} />
         ) : (
-          <CashflowChart months={months} highlight={(m) => m === monthKey(now)} currency="EUR" />
+          <CashflowChart months={months} highlight={(m) => m === monthKey(now)} currency="EUR" action={<AllButton label={t("Statistics")} onClick={() => go("statistics")} />} />
         )}
       </div>
     </section>
