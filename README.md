@@ -23,6 +23,8 @@
 Midas keeps track of your accounts, spending, contracts and investments without a cloud account. Everything stays in a
 SQLite database on your device. It is the personal-finance sibling of [Midnight](https://github.com/jannikmenzel/midnight).
 
+<img src="docs/screenshots/overview.webp" alt="Midas overview with net worth, income and spending this month, cash flow chart, spending by category and upcoming contract payments" />
+
 ## Features
 
 | Area | What it covers |
@@ -36,6 +38,17 @@ SQLite database on your device. It is the personal-finance sibling of [Midnight]
 | Wealth | Net worth history, depot with positions, average cost, realised and unrealised gains, dividends and splits, order history, order import from broker exports, manual valuations for property, vehicles, loans and other assets |
 | Prices | Manual prices per security, or price updates from Yahoo Finance on request (off by default) |
 | Other | ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Transactions](docs/screenshots/transactions.webp) | ![Import](docs/screenshots/import.webp) |
+| **Transactions** - all accounts in one list, sorted by category | **Import** - a bank CSV with categories assigned and duplicates recognised |
+| ![Contracts](docs/screenshots/contracts.webp) | ![Wealth](docs/screenshots/wealth.webp) |
+| **Contracts** - fixed costs, regular income and detected recurring payments | **Wealth** - net worth history and depot positions with gains |
+
+All screenshots show fictional demo data.
 
 ## Privacy
 
