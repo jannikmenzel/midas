@@ -14,8 +14,8 @@ use crate::quotes::{QuoteRefresh, Yahoo};
 use crate::rules::{Rule, RuleInput};
 use crate::settings::Settings;
 use crate::transactions::{
-    BulkEdit, CategorySpend, MonthFlow, Transaction, TransactionFilter, TransactionInput,
-    TransactionPage,
+    BulkEdit, CategoryFlow, CategorySpend, CounterpartyFlow, MonthFlow, Transaction,
+    TransactionFilter, TransactionInput, TransactionPage,
 };
 
 macro_rules! commands {
@@ -59,6 +59,8 @@ commands! {
     transactions::bulk_edit(edit: BulkEdit) -> usize;
     transactions::spending_by_category(from: String, to: String) -> Vec<CategorySpend>;
     transactions::cashflow(from: String, to: String) -> Vec<MonthFlow>;
+    transactions::category_flow(from: String, to: String) -> Vec<CategoryFlow>;
+    transactions::top_counterparties(from: String, to: String) -> Vec<CounterpartyFlow>;
     transactions::counterparties() -> Vec<String>;
 
     rules::list_rules() -> Vec<Rule>;

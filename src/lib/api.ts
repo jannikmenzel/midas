@@ -162,6 +162,23 @@ export interface MonthFlow {
   expense_cents: number;
 }
 
+export interface CategoryFlow {
+  month: string;
+  id: string | null;
+  name: string | null;
+  color: string | null;
+  builtin: boolean;
+  income_cents: number;
+  expense_cents: number;
+}
+
+export interface CounterpartyFlow {
+  name: string;
+  income_cents: number;
+  expense_cents: number;
+  count: number;
+}
+
 export interface Rule {
   id: string;
   name: string;
@@ -517,6 +534,8 @@ export const api = {
   bulkEdit: (edit: BulkEdit) => invoke<number>("bulk_edit", { edit }),
   spendingByCategory: (from: string, to: string) => invoke<CategorySpend[]>("spending_by_category", { from, to }),
   cashflow: (from: string, to: string) => invoke<MonthFlow[]>("cashflow", { from, to }),
+  categoryFlow: (from: string, to: string) => invoke<CategoryFlow[]>("category_flow", { from, to }),
+  topCounterparties: (from: string, to: string) => invoke<CounterpartyFlow[]>("top_counterparties", { from, to }),
   counterparties: () => invoke<string[]>("counterparties"),
 
   listRules: () => invoke<Rule[]>("list_rules"),

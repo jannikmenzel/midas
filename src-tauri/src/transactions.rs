@@ -501,6 +501,84 @@ pub fn cashflow(conn: &Connection, from: String, to: String) -> AppResult<Vec<Mo
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+pub struct CategoryFlow {
+    pub month: String,
+    pub id: Option<String>,
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub builtin: bool,
+    pub income_cents: i64,
+    pub expense_cents: i64,
+}
+
+pub fn category_flow(conn: &Connection, from: String, to: String) -> AppResult<Vec<CategoryFlow>> {
+    let (from, to) = (iso(date_arg(&from)?), iso(date_arg(&to)?));
+    let mut stmt = conn.prepare(&format!(
+        "SELECT substr(t.date, 1, 7), COALESCE(p.id, c.id), COALESCE(p.name, c.name), COALESCE(p.color, c.color), COALESCE(p.builtin, c.builtin, 0),
+                COALESCE(SUM(CASE WHEN t.amount_cents > 0 THEN t.amount_cents END), 0),
+                COALESCE(SUM(CASE WHEN t.amount_cents < 0 THEN -t.amount_cents END), 0)
+         FROM transactions t
+         LEFT JOIN categories c ON c.id = t.category_id
+         LEFT JOIN categories p ON p.id = c.parent_id
+         WHERE t.date BETWEEN ?1 AND ?2 AND NOT {IS_TRANSFER}
+         GROUP BY 1, 2 ORDER BY 1, 2"
+    ))?;
+    let rows = stmt.query_map(params![from, to], |r| {
+        Ok(CategoryFlow {
+            month: r.get(0)?,
+            id: r.get(1)?,
+            name: r.get(2)?,
+            color: r.get(3)?,
+            builtin: r.get(4)?,
+            income_cents: r.get(5)?,
+            expense_cents: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct CounterpartyFlow {
+    pub name: String,
+    pub income_cents: i64,
+    pub expense_cents: i64,
+    pub count: i64,
+}
+
+pub fn top_counterparties(
+    conn: &Connection,
+    from: String,
+    to: String,
+) -> AppResult<Vec<CounterpartyFlow>> {
+    let (from, to) = (iso(date_arg(&from)?), iso(date_arg(&to)?));
+    let mut stmt = conn.prepare(&format!(
+        "WITH g AS (
+           SELECT MIN(t.counterparty) AS name,
+                  COALESCE(SUM(CASE WHEN t.amount_cents > 0 THEN t.amount_cents END), 0) AS income,
+                  COALESCE(SUM(CASE WHEN t.amount_cents < 0 THEN -t.amount_cents END), 0) AS expense,
+                  COUNT(*) AS n
+           FROM transactions t
+           WHERE t.date BETWEEN ?1 AND ?2 AND t.counterparty IS NOT NULL AND NOT {IS_TRANSFER}
+           GROUP BY t.counterparty COLLATE NOCASE
+         ), r AS (
+           SELECT *, ROW_NUMBER() OVER (ORDER BY income DESC) AS ri, ROW_NUMBER() OVER (ORDER BY expense DESC) AS re FROM g
+         )
+         SELECT name, income, expense, n FROM r
+         WHERE (ri <= 10 AND income > 0) OR (re <= 10 AND expense > 0)
+         ORDER BY income + expense DESC, name"
+    ))?;
+    let rows = stmt.query_map(params![from, to], |r| {
+        Ok(CounterpartyFlow {
+            name: r.get(0)?,
+            income_cents: r.get(1)?,
+            expense_cents: r.get(2)?,
+            count: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 pub fn counterparties(conn: &Connection) -> AppResult<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT counterparty FROM transactions WHERE counterparty IS NOT NULL GROUP BY counterparty COLLATE NOCASE ORDER BY COUNT(*) DESC, counterparty LIMIT 300",
@@ -719,6 +797,63 @@ pub mod tests {
                 expense_cents: 95500
             }]
         );
+    }
+
+    #[test]
+    fn category_flow_splits_months_and_directions() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        account(&conn, "tagesgeld");
+        for (date, cat, cents) in [
+            ("2026-03-05", Some("groceries"), -3000),
+            ("2026-03-20", Some("dining"), -1000),
+            ("2026-03-25", Some("groceries"), 500),
+            ("2026-04-01", Some("salary"), 250000),
+            ("2026-04-02", None, -700),
+        ] {
+            let mut t = input("giro", date, cents, &format!("{date}{cents}"));
+            t.category_id = cat.map(Into::into);
+            save_transaction(&conn, t).unwrap();
+        }
+        let mut transfer = input("giro", "2026-04-03", -10000, "me");
+        transfer.transfer_account_id = Some("tagesgeld".into());
+        save_transaction(&conn, transfer).unwrap();
+
+        let flow = category_flow(&conn, "2026-01-01".into(), "2026-12-31".into()).unwrap();
+        let pick = |month: &str, id: Option<&str>| {
+            flow.iter()
+                .find(|f| f.month == month && f.id.as_deref() == id)
+                .map(|f| (f.income_cents, f.expense_cents))
+        };
+        assert_eq!(pick("2026-03", Some("food")), Some((500, 4000)));
+        assert_eq!(pick("2026-04", Some("salary")), Some((250000, 0)));
+        assert_eq!(pick("2026-04", None), Some((0, 700)));
+        assert_eq!(flow.len(), 3);
+    }
+
+    #[test]
+    fn top_counterparties_rank_by_volume_and_skip_transfers() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        account(&conn, "tagesgeld");
+        for (who, cents) in [
+            ("Rewe", -3000),
+            ("rewe", -2000),
+            ("Vermieter", -90000),
+            ("Arbeitgeber", 250000),
+        ] {
+            save_transaction(&conn, input("giro", "2026-04-10", cents, who)).unwrap();
+        }
+        let mut transfer = input("giro", "2026-04-11", -50000, "Sparen");
+        transfer.transfer_account_id = Some("tagesgeld".into());
+        save_transaction(&conn, transfer).unwrap();
+
+        let top = top_counterparties(&conn, "2026-04-01".into(), "2026-04-30".into()).unwrap();
+        let names: Vec<_> = top.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["Arbeitgeber", "Vermieter", "Rewe"]);
+        assert_eq!(top[2].expense_cents, 5000);
+        assert_eq!(top[2].count, 2);
+        assert_eq!(top[0].income_cents, 250000);
     }
 
     #[test]
