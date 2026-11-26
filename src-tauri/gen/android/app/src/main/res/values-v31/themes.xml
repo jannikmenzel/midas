@@ -2,6 +2,6 @@
     <style name="Theme.midas" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/midas_background</item>
         <item name="android:windowSplashScreenBackground">@color/midas_background</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
     </style>
 </resources>

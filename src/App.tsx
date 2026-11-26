@@ -93,9 +93,7 @@ export default function App() {
     if (!ready) return;
     let live = true;
     Promise.race([prefetch(startQueries()), new Promise((resolve) => setTimeout(resolve, 1500))]).then(() => {
-      if (!live) return;
-      setWarm(true);
-      setTimeout(() => laterQueries().reduce((chain, query) => chain.then(() => prefetch([query])), Promise.resolve()), 600);
+      if (live) setWarm(true);
     });
     return () => {
       live = false;
@@ -103,7 +101,14 @@ export default function App() {
   }, [ready]);
 
   useEffect(() => {
-    if (warm || loadError) dismissSplash();
+    if (!warm && !loadError) return;
+    let live = true;
+    dismissSplash().then(() => {
+      if (live && warm) laterQueries().reduce((chain, query) => chain.then(() => prefetch([query])), Promise.resolve());
+    });
+    return () => {
+      live = false;
+    };
   }, [warm, loadError]);
 
   useEffect(() => {

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="booting">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -33,9 +33,10 @@
         align-items: center;
         justify-content: center;
         gap: 4px;
-        background: url(/sky-light.webp) top / 100% min(62vh, 560px) no-repeat, var(--splash-bg);
+        background: var(--splash-bg);
         color: var(--splash-fg);
         cursor: default;
+        will-change: opacity;
         user-select: none;
         -webkit-user-select: none;
       }
@@ -48,11 +49,22 @@
         opacity: 0.11;
         -webkit-mask-image: linear-gradient(#000, rgb(0 0 0 / 0.18) min(62vh, 560px));
         mask-image: linear-gradient(#000, rgb(0 0 0 / 0.18) min(62vh, 560px));
+        animation: splash-fade 420ms ease-out backwards;
+      }
+      #splash::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -2;
+        background: url(/sky-light.webp) top / 100% min(62vh, 560px) no-repeat;
+        animation: splash-fade 420ms ease-out backwards;
       }
       .dark #splash {
         --splash-bg: #0b0b0b;
         --splash-fg: #f2f2f0;
         --splash-line: #262626;
+      }
+      .dark #splash::after {
         background-image: url(/sky-dark.webp);
       }
       #splash svg {
@@ -79,18 +91,18 @@
         height: 1px;
         overflow: hidden;
         background: var(--splash-line);
-        animation: splash-fade 400ms ease-out 900ms backwards;
+        animation: splash-fade 400ms ease-out 1600ms backwards;
       }
       #splash .loader::after {
         content: "";
         position: absolute;
         inset: 0;
         background: var(--splash-fg);
-        animation: splash-breathe 1200ms ease-in-out 900ms infinite alternate backwards;
+        animation: splash-breathe 1200ms ease-in-out 1600ms infinite alternate backwards;
       }
       #splash.out {
         pointer-events: none;
-        animation: splash-out 380ms ease-in forwards;
+        animation: splash-out 440ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
       }
       @keyframes splash-fade {
         from {
@@ -111,6 +123,8 @@
         }
       }
       @media (prefers-reduced-motion: reduce) {
+        #splash::before,
+        #splash::after,
         #splash *,
         #splash *::after,
         #splash.out {

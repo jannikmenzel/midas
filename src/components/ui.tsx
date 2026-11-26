@@ -13,6 +13,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, X } from "lucide-react";
 import { errorMessage } from "../lib/api";
 import { money } from "../lib/format";
 import { t } from "../lib/i18n";
+import { isRevealed, whenRevealed } from "../lib/splash";
 import { isTouch, keys, useCompact } from "../lib/platform";
 import { usePrivacy } from "../lib/privacy";
 
@@ -185,14 +186,23 @@ export function AnimatedMoney({ cents, currency = "EUR", duration = 600, classNa
     }
     const from = current.current;
     if (from === cents) return;
-    const start = performance.now();
-    let frame = requestAnimationFrame(function tick(now) {
-      const progress = Math.min(1, Math.max(0, (now - start) / duration));
-      current.current = progress === 1 ? cents : from + (cents - from) * (1 - Math.pow(1 - progress, 4));
-      setValue(current.current);
-      if (progress < 1) frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
+    let frame = 0;
+    let live = true;
+    const run = () => {
+      const start = performance.now();
+      frame = requestAnimationFrame(function tick(now) {
+        const progress = Math.min(1, Math.max(0, (now - start) / duration));
+        current.current = progress === 1 ? cents : from + (cents - from) * (1 - Math.pow(1 - progress, 4));
+        setValue(current.current);
+        if (progress < 1) frame = requestAnimationFrame(tick);
+      });
+    };
+    if (isRevealed()) run();
+    else whenRevealed().then(() => live && run());
+    return () => {
+      live = false;
+      cancelAnimationFrame(frame);
+    };
   }, [cents, duration]);
   return (
     <span className={cx("inline-grid justify-items-end", className)}>
