@@ -10,6 +10,7 @@ interface Entry {
 const overlays: { token: number; close: () => void }[] = [];
 let seq = 0;
 let skip = 0;
+const waiting: (() => void)[] = [];
 
 const current = (): Entry => (window.history.state as Entry | null) ?? {};
 const isDead = (entry: Entry) => entry.overlay !== undefined && !overlays.some((o) => o.token === entry.overlay);
@@ -24,6 +25,7 @@ export function startHistory(onRoute: (route: Route, params: RouteParams) => voi
   const onPop = (e: PopStateEvent) => {
     if (skip > 0) {
       skip--;
+      if (skip === 0) waiting.splice(0).forEach((run) => run());
       return;
     }
     const entry: Entry = e.state ?? {};
@@ -43,6 +45,10 @@ export function navigateTo(route: Route, params: RouteParams) {
   const next: Entry = { route, params, depth: route === "overview" ? depth : 1 };
   if (depth === 0 && route !== "overview") window.history.pushState(next, "");
   else window.history.replaceState(next, "");
+}
+
+export function afterBack(run: () => void) {
+  setTimeout(() => (skip > 0 ? waiting.push(run) : run()));
 }
 
 export function openOverlay(close: () => void): number {

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Repeat, Search, Settings as SettingsIcon, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, type LucideIcon } from "lucide-react";
 import { api, errorMessage, type Settings } from "./lib/api";
 import { AppContext, type Route, type RouteParams, type Theme } from "./lib/nav";
-import { cx, ErrorNote, PrivacyToggle } from "./components/ui";
+import { cx, ErrorNote, PrivacyToggle, Sheet } from "./components/ui";
 import { isLang, lang, setLang, t } from "./lib/i18n";
 import { dismissSplash } from "./lib/splash";
 import { isMasked, usePrivacy } from "./lib/privacy";
 import { IS_MAC, isTouch, keys } from "./lib/platform";
-import { navigateTo, startHistory } from "./lib/history";
+import { afterBack, navigateTo, startHistory } from "./lib/history";
 import { prefetch } from "./lib/hooks";
 import { laterQueries, startQueries } from "./lib/queries";
 import { CommandPalette } from "./components/CommandPalette";
@@ -30,6 +30,11 @@ const NAV: { route: Route; label: string; icon: LucideIcon }[] = [
 const RAIL = [...NAV.slice(0, 4), { route: "statistics" as const, label: t("Statistics"), icon: ChartColumn }];
 
 const tabFor = (route: Route): Route => (route === "statistics" ? "overview" : route);
+
+const ADD: { label: string; icon: LucideIcon; params: RouteParams }[] = [
+  { label: t("New transaction"), icon: Plus, params: { new: "1" } },
+  { label: t("Import bank statement"), icon: Upload, params: { import: "1" } },
+];
 
 const ONE_SHOT = new Set(["new", "import", "open"]);
 
@@ -73,6 +78,7 @@ export default function App() {
   const [theme, setThemeState] = useState<Theme>(readTheme);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia(DARK_QUERY).matches);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [, setMasked] = usePrivacy();
   const mainRef = useRef<HTMLElement>(null);
   const update = useUpdate();
@@ -223,6 +229,14 @@ export default function App() {
             <kbd className="ml-auto hidden rounded border border-fg/15 px-1 text-2xs md:inline touch:hidden">{keys("⌘K", "Ctrl+K")}</kbd>
           </button>
           <div className="flex items-center justify-end gap-1 md:pr-2">
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              aria-label={t("Add")}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg/70 hover:bg-hover hover:text-fg md:hidden touch:size-11 touch:rounded-lg"
+            >
+              <Plus className="size-4 touch:size-5" />
+            </button>
             <PrivacyToggle />
           </div>
         </header>
@@ -280,6 +294,24 @@ export default function App() {
         </nav>
       </div>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <Sheet open={adding} onClose={() => setAdding(false)} title={t("Add")}>
+        <div className="flex flex-col gap-1">
+          {ADD.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => {
+                setAdding(false);
+                afterBack(() => go("transactions", a.params));
+              }}
+              className="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-body active:bg-hover"
+            >
+              <a.icon className="size-5 text-fg/70" />
+              {a.label}
+            </button>
+          ))}
+        </div>
+      </Sheet>
     </AppContext.Provider>
   );
 }
