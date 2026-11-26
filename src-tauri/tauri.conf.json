@@ -49,6 +49,9 @@
     ],
     "resources": {
       "../LICENSE": "LICENSE"
+    },
+    "macOS": {
+      "signingIdentity": "-"
     }
   }
 }
