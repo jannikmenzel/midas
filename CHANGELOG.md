@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-27
+
+### Added
+
+- Sync between devices through a WebDAV folder, for example on a NAS, under Settings / General / Sync. User name and password are kept in the secure storage of the system, and a conflict asks which version to keep
+- A custom time range in the statistics
+- Upcoming payments on the overview show their category and account
+
+### Changed
+
+- Charts with a time range start at your first data instead of a flat line at zero
+- The statistics count only months since your first booking
+- The cards on the Contracts and Statistics pages show only the figure, without a line below it
+
 ## [0.3.0] - 2026-11-26
 
 ### Added
