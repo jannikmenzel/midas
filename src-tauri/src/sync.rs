@@ -615,6 +615,7 @@ pub fn run(state: &AppState, dir: &Path, mode: Mode) -> AppResult<SyncReport> {
     })
 }
 
+#[cfg(desktop)]
 pub fn has_changes(state: &AppState, dir: &Path) -> bool {
     let Ok(stored) = load(dir) else {
         return false;
