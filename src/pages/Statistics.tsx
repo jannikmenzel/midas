@@ -6,12 +6,56 @@ import { queries } from "../lib/queries";
 import { t } from "../lib/i18n";
 import { translated } from "../lib/labels";
 import { useApp, useDataChanged } from "../lib/nav";
-import { categoryStats, statsMonths, summarize, type CategoryStat, type Spread, type StatsRange } from "../lib/stats";
+import { categoryStats, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread, type StatsRange } from "../lib/stats";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
 import { RowChevron } from "../components/RowChevron";
-import { Card, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Segmented, Skeleton } from "../components/ui";
+import { Button, Card, CategoryDot, cx, Dialog, Empty, Field, Kpi, PageHeader, Placeholder, Segmented, Select, Skeleton } from "../components/ui";
 
 type Period = { from: string; to: string };
+
+function RangeDialog({ open, initial, months, onApply, onClose }: { open: boolean; initial: Period; months: string[]; onApply: (p: Period) => void; onClose: () => void }) {
+  const [draft, setDraft] = useState(initial);
+  const [shown, setShown] = useState(false);
+  if (open !== shown) {
+    setShown(open);
+    if (open) setDraft(initial);
+  }
+  const options = months.map((m) => (
+    <option key={m} value={m}>
+      {monthLabel(m)}
+    </option>
+  ));
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={t("Custom range")}
+      footer={
+        <>
+          <Button onClick={onClose} className="max-md:hidden">
+            {t("Cancel")}
+          </Button>
+          <Button variant="primary" onClick={() => onApply(draft)}>
+            {t("Apply")}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={t("From")}>
+          <Select value={draft.from} onChange={(e) => setDraft({ from: e.target.value, to: draft.to < e.target.value ? e.target.value : draft.to })}>
+            {options}
+          </Select>
+        </Field>
+        <Field label={t("To")}>
+          <Select value={draft.to} onChange={(e) => setDraft({ from: draft.from > e.target.value ? e.target.value : draft.from, to: e.target.value })}>
+            {options}
+          </Select>
+        </Field>
+      </div>
+    </Dialog>
+  );
+}
 
 const pct = (share: number) => `${Math.round(share * 100)} %`;
 const cents = (value: number) => money(Math.round(value));
@@ -135,11 +179,14 @@ function CounterpartyCard({ title, items, side, period }: { title: string; items
 }
 
 export default function Statistics() {
-  const [range, setRange] = useState<StatsRange>("12m");
+  const [range, setRange] = useState<StatsRange | "custom">("12m");
+  const [custom, setCustom] = useState<Period | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const now = new Date();
   const flow = useQuery(queries.cashflowAll());
   const firstMonth = flow.data?.[0]?.month ?? null;
-  const months = statsMonths(range, now, firstMonth);
+  const current = monthKey(now);
+  const months = range === "custom" ? (custom ? monthRange(custom.from, custom.to) : []) : statsMonths(range, now, firstMonth);
   const from = months.length ? `${months[0]}-01` : isoDate(now);
   const to = months.length ? lastDay(months[months.length - 1]) : isoDate(now);
   const categories = useQuery(queries.categoryFlow(from, to));
@@ -157,16 +204,19 @@ export default function Statistics() {
   const payees = counterparties.data && !counterparties.loading ? counterparties.data : null;
 
   const year = now.getFullYear();
-  const ranges: { value: StatsRange; label: string }[] = [
+  const ranges: { value: StatsRange | "custom"; label: string }[] = [
     { value: "6m", label: t("6 mo.") },
     { value: "12m", label: t("12 mo.") },
     { value: "this_year", label: String(year) },
     { value: "last_year", label: String(year - 1) },
     { value: "all", label: t("All") },
+    { value: "custom", label: t("Time range") },
   ];
-  const picker = <Segmented items={ranges} value={range} onChange={setRange} />;
+  const pick = (v: StatsRange | "custom") => (v === "custom" ? setChoosing(true) : setRange(v));
+  const picker = <Segmented items={ranges} value={range} onChange={pick} />;
+  const selectable = monthRange(firstMonth && firstMonth < current ? firstMonth : current, current).reverse();
   const subtitle = months.length
-    ? t(range === "last_year" ? "{from} to {to}" : "{from} to {to}, without the current month", { from: monthLabel(months[0]), to: monthLabel(months[months.length - 1]) })
+    ? t(range === "last_year" || range === "custom" ? "{from} to {to}" : "{from} to {to}, without the current month", { from: monthLabel(months[0]), to: monthLabel(months[months.length - 1]) })
     : "";
 
   const chart: MonthRow[] = months.map((month) => {
@@ -185,6 +235,17 @@ export default function Statistics() {
       <div className="-mt-1 flex md:hidden [&>*]:flex-1" role="group" aria-label={t("Time range")}>
         {picker}
       </div>
+      <RangeDialog
+        open={choosing}
+        initial={custom ?? { from: months[0] ?? current, to: months[months.length - 1] ?? current }}
+        months={selectable}
+        onApply={(p) => {
+          setCustom(p);
+          setRange("custom");
+          setChoosing(false);
+        }}
+        onClose={() => setChoosing(false)}
+      />
       {flow.data && !hasData ? (
         <Card>
           <Empty title={months.length ? t("Nothing booked in this period") : t("Not enough data yet")} text={months.length ? undefined : t("Statistics start with the first full month of transactions.")} />
@@ -208,8 +269,8 @@ export default function Statistics() {
               value={summary ? (rate === null ? "–" : pct(rate)) : <Placeholder className="w-[5ch]" />}
               sub={
                 net ? (
-                  <span className={cx(net.avg < 0 && "text-neg")}>
-                    {t(net.avg >= 0 ? "{amount} left per month" : "{amount} short per month", { amount: cents(Math.abs(net.avg)) })}
+                  <span className={cx("block truncate", net.avg < 0 && "text-neg")}>
+                    {t(net.avg >= 0 ? "{amount} left" : "{amount} short", { amount: cents(Math.abs(net.avg)) })}
                   </span>
                 ) : (
                   <Placeholder className="w-[14ch]" />
