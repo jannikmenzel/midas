@@ -130,6 +130,9 @@ macro_rules! commands {
             tauri::generate_handler![
                 $($name,)*
                 refresh_quotes,
+                crate::sync::sync_settings,
+                crate::sync::save_sync_settings,
+                crate::sync::sync_now,
                 crate::updater::update_status,
                 crate::updater::check_update,
                 crate::updater::install_update,

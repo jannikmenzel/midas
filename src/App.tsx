@@ -9,8 +9,10 @@ import { isMasked, usePrivacy } from "./lib/privacy";
 import { IS_MAC, isTouch, keys } from "./lib/platform";
 import { afterBack, navigateTo, startHistory } from "./lib/history";
 import { prefetch } from "./lib/hooks";
+import { useAutoSync } from "./lib/sync";
 import { laterQueries, startQueries } from "./lib/queries";
 import { CommandPalette } from "./components/CommandPalette";
+import { SyncConflict } from "./components/SyncConflict";
 import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
 import Overview from "./pages/Overview";
 import Statistics from "./pages/Statistics";
@@ -98,6 +100,8 @@ export default function App() {
   useEffect(() => {
     reloadSettings();
   }, [reloadSettings]);
+
+  useAutoSync(reloadSettings);
 
   const ready = Boolean(settings);
   useEffect(() => {
@@ -298,6 +302,7 @@ export default function App() {
         </nav>
       </div>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <SyncConflict onDownloaded={reloadSettings} />
       <Sheet open={adding} onClose={() => setAdding(false)} title={t("Add")}>
         <div className="flex flex-col gap-1">
           {ADD.map((a) => (

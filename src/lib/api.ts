@@ -26,6 +26,28 @@ export interface McpSetup {
   desktop_snippet: string;
 }
 
+export type SyncMode = "auto" | "keep_local" | "keep_remote";
+export type SyncOutcome = "up_to_date" | "uploaded" | "downloaded" | "conflict";
+
+export interface SyncInfo {
+  url: string;
+  user: string;
+  has_password: boolean;
+  configured: boolean;
+  synced_at: string | null;
+}
+
+export interface SyncInput {
+  url: string;
+  user: string;
+  password: string | null;
+}
+
+export interface SyncReport {
+  outcome: SyncOutcome;
+  info: SyncInfo;
+}
+
 export interface Release {
   version: string;
   notes: { title: string; items: string[] }[];
@@ -598,6 +620,10 @@ export const api = {
   saveValuation: (input: ValuationInput) => invoke<string>("save_valuation", { input }),
   deleteValuation: (id: string) => invoke<void>("delete_valuation", { id }),
   refreshQuotes: () => invoke<QuoteRefresh>("refresh_quotes"),
+
+  syncSettings: () => invoke<SyncInfo>("sync_settings"),
+  saveSyncSettings: (input: SyncInput) => invoke<SyncInfo>("save_sync_settings", { input }),
+  syncNow: (mode: SyncMode) => invoke<SyncReport>("sync_now", { mode }),
 
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   checkUpdate: () => invoke<Release | null>("check_update"),

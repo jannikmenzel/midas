@@ -44,6 +44,30 @@ pub fn open_in_memory() -> Connection {
     conn
 }
 
+pub fn restore(source: &Connection, target: &mut Connection) -> AppResult<()> {
+    let version: i64 = source.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version as usize > MIGRATIONS.len() {
+        return Err(msg(tr!(
+            "This data comes from a newer version of Midas. Please update Midas on this device first.",
+            "Diese Daten stammen von einer neueren Midas-Version. Bitte zuerst Midas auf diesem Gerät aktualisieren."
+        )));
+    }
+    let check: String = source.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    if check != "ok" {
+        return Err(msg(tr!(
+            "The synced data is damaged",
+            "Die synchronisierten Daten sind beschädigt"
+        )));
+    }
+    rusqlite::backup::Backup::new(source, target)?.run_to_completion(
+        256,
+        std::time::Duration::ZERO,
+        None,
+    )?;
+    configure(target)?;
+    migrate(target)
+}
+
 fn configure(conn: &Connection) -> AppResult<()> {
     conn.execute_batch(
         "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",

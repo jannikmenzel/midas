@@ -11,6 +11,7 @@ import { AccountSheet, ColorPicker, type AccountTarget } from "../components/Acc
 import { DeleteButton } from "../components/DeleteButton";
 import { RowChevron } from "../components/RowChevron";
 import { UpdateNotes, useUpdate } from "../components/Update";
+import { SyncCard } from "../components/SyncCard";
 import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
 
 type Tab = "general" | "accounts" | "categories" | "rules";
@@ -68,6 +69,7 @@ function General() {
         </div>
       </Card>
       <UpdatesCard checkUpdates={settings.check_updates} onCheckUpdates={(v) => update({ check_updates: v })} />
+      <SyncCard />
       <McpCard />
     </div>
   );

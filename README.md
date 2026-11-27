@@ -29,7 +29,7 @@ Midas keeps track of your accounts, spending, contracts and investments without 
 | Contracts | Fixed costs and regular income, minimum terms, notice periods and the last day to cancel, price changes, monthly totals. Recurring payments are detected. Clear cases become contracts on import, the rest show up as suggestions |
 | Wealth | Net worth history, depot with positions, average cost, realised and unrealised gains, dividends and splits, order history, order import from broker exports, manual valuations for property, vehicles, loans and other assets |
 | Prices | Manual prices per security, or price updates from Yahoo Finance on request (off by default) |
-| Other | MCP server for Claude and other AI assistants, ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
+| Other | Sync between devices through a WebDAV folder on your own NAS, MCP server for Claude and other AI assistants, ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
 
 ## Screenshots
 
@@ -44,10 +44,11 @@ All screenshots show fictional demo data.
 
 ## Privacy
 
-Midas has no account, no server and no tracking. All data stays on your device. It makes only two kinds of network requests:
+Midas has no account, no server and no tracking. All data stays on your device. It makes only three kinds of network requests:
 
 - **Updates:** Midas asks GitHub Releases whether a new version exists. This can be turned off in **Settings / General / Updates**.
 - **Prices:** once turned on in **Settings / General / Price service**, Midas sends the ISIN or ticker of your securities to Yahoo Finance and nothing else. It is off by default.
+- **Sync:** once set up in **Settings / General / Sync**, Midas copies its database to a WebDAV folder you choose, for example on your own NAS, and loads it from there. It is off by default.
 
 ## Installation
 
@@ -77,6 +78,14 @@ Export your transactions from online banking, or the order history from your bro
 - Unknown securities are created on import. Selling more than the depot holds stops the import, because older orders are probably missing from the file.
 
 Tested with exports in the layout of DKB, Sparkasse, Scalable Capital, Trade Republic and Portfolio Performance. Other formats usually work after assigning the columns once.
+
+## Sync
+
+Midas can keep several devices in step through a WebDAV folder, for example on a NAS at home. Under **Settings / General / Sync**, enter the folder address (such as `http://192.168.1.20:5005/app-sync/midas`), a user and a password. Midas syncs when it starts, goes to the background and closes, and on **Sync now**.
+
+Each sync uploads or downloads the whole database. Midas never merges. If this device and the NAS both have changes, it asks which data to keep. The folder holds `manifest.json` and the last two snapshots `midas-<version>.db`. Midas creates it if it is missing and the server allows that. Use a server user that can only access this folder. For access from outside your home network, use a VPN such as Tailscale or WireGuard instead of opening the port.
+
+The folder address is stored in `sync.json` in the data folder. The user name and password are kept in the secure storage of the system: the Keychain on macOS, the Credential Manager on Windows, the Secret Service on Linux and the Keystore on Android.
 
 ## Development
 

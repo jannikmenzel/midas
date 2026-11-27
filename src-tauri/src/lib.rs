@@ -17,7 +17,9 @@ mod networth;
 mod quotes;
 mod rules;
 mod schedule;
+mod secrets;
 mod settings;
+mod sync;
 mod transactions;
 mod updater;
 mod util;
@@ -48,6 +50,26 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(commands::handler())
-        .run(tauri::generate_context!())
-        .expect("error while running Midas");
+        .build(tauri::generate_context!())
+        .expect("error while running Midas")
+        .run(|app, event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::ExitRequested {
+                api, code: None, ..
+            } = &event
+            {
+                let state = app.state::<db::AppState>();
+                let Ok(dir) = sync::data_dir(app) else { return };
+                if sync::has_changes(&state, &dir) {
+                    api.prevent_exit();
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        let _ = sync::run(&app.state::<db::AppState>(), &dir, sync::Mode::Auto);
+                        app.exit(0);
+                    });
+                }
+            }
+            #[cfg(not(desktop))]
+            let _ = (app, event);
+        });
 }
