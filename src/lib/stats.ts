@@ -49,6 +49,11 @@ export function monthRange(from: string, to: string): string[] {
 }
 
 export function statsMonths(range: StatsRange, now: Date, firstMonth: string | null): string[] {
+  const months = rangeMonths(range, now, firstMonth);
+  return firstMonth ? months.filter((m) => m >= firstMonth) : months;
+}
+
+function rangeMonths(range: StatsRange, now: Date, firstMonth: string | null): string[] {
   const y = now.getFullYear();
   const last = monthKey(new Date(y, now.getMonth() - 1, 1));
   switch (range) {

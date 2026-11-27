@@ -24,6 +24,11 @@ describe("statsMonths", () => {
     expect(statsMonths("all", now, null)).toEqual([]);
   });
 
+  test("starts at the first month with data when the range reaches further back", () => {
+    expect(statsMonths("12m", now, "2026-08")).toEqual(["2026-08", "2026-09", "2026-10"]);
+    expect(statsMonths("last_year", now, "2026-08")).toEqual([]);
+  });
+
   test("this year is empty in January", () => {
     expect(statsMonths("this_year", new Date(2026, 0, 15), null)).toEqual([]);
   });

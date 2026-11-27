@@ -163,9 +163,9 @@ test("opens statistics from the overview and averages completed months", async (
   const chart = await screen.findByRole("region", { name: "Income and spending" });
   fireEvent.click(await within(chart).findByRole("button", { name: /Statistics/ }));
   expect(await screen.findByRole("heading", { name: "Statistics" })).toBeTruthy();
-  expect(await screen.findByText("€500.00")).toBeTruthy();
+  expect(await screen.findByText("€2,400.00")).toBeTruthy();
   expect(screen.getByText("20 %")).toBeTruthy();
-  expect(await screen.findByText("€40.00")).toBeTruthy();
+  expect(await screen.findByText("€240.00")).toBeTruthy();
   expect(await screen.findByText("Rewe")).toBeTruthy();
   const tabs = screen.getAllByRole("navigation", { name: "Main navigation" })[1];
   expect(within(tabs).getByRole("button", { name: /Overview/ }).getAttribute("aria-current")).toBe("page");
@@ -173,7 +173,7 @@ test("opens statistics from the overview and averages completed months", async (
   await waitFor(() =>
     expect(vi.mocked(invoke)).toHaveBeenCalledWith(
       "list_transactions",
-      expect.objectContaining({ filter: expect.objectContaining({ from: `${month(-12)}-01`, category_ids: ["food"], kinds: ["out"] }) }),
+      expect.objectContaining({ filter: expect.objectContaining({ from: `${month(-2)}-01`, category_ids: ["food"], kinds: ["out"] }) }),
     ),
   );
 });

@@ -313,17 +313,16 @@ pub fn sample_dates(start: NaiveDate, end: NaiveDate) -> Vec<NaiveDate> {
 
 pub fn range_start(range: &str, now: NaiveDate, first: Option<NaiveDate>) -> NaiveDate {
     let back = |m: u32| now.checked_sub_months(Months::new(m)).unwrap_or(now);
-    match range {
+    let start = match range {
         "1m" => back(1),
         "3m" => back(3),
         "6m" => back(6),
         "ytd" => NaiveDate::from_ymd_opt(now.year(), 1, 1).unwrap_or(now),
         "1y" => back(12),
         "5y" => back(60),
-        _ => first
-            .map(|f| f.min(now) - Duration::days(1))
-            .unwrap_or_else(|| back(12)),
-    }
+        _ => first.unwrap_or_else(|| back(12)),
+    };
+    first.map_or(start, |f| start.max(f.min(now)))
 }
 
 pub fn history_at(conn: &Connection, range: &str, now: NaiveDate) -> AppResult<Vec<Point>> {
@@ -414,13 +413,22 @@ mod tests {
         let conn = open_in_memory();
         setup(&conn);
         let points = history_at(&conn, "ytd", d("2026-04-01")).unwrap();
-        assert_eq!(points.first().unwrap().date, "2026-01-01");
+        assert_eq!(points.first().unwrap().date, "2026-01-15");
         assert_eq!(points.last().unwrap().date, "2026-04-01");
         let at = |day: &str| points.iter().find(|p| p.date == day).unwrap();
-        assert_eq!(at("2026-01-01").total_cents, 100_000);
         assert_eq!(at("2026-01-20").total_cents, 100_000 - 800_000);
         assert_eq!(at("2026-02-15").securities_cents, 100_000);
         assert_eq!(at("2026-04-01").securities_cents, 120_000);
+    }
+
+    #[test]
+    fn ranges_start_at_the_first_data() {
+        let now = d("2026-04-01");
+        let first = Some(d("2025-06-15"));
+        assert_eq!(range_start("5y", now, first), d("2025-06-15"));
+        assert_eq!(range_start("max", now, first), d("2025-06-15"));
+        assert_eq!(range_start("6m", now, first), d("2025-10-01"));
+        assert_eq!(range_start("5y", now, None), d("2021-04-01"));
     }
 
     #[test]
