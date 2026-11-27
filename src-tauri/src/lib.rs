@@ -12,6 +12,7 @@ mod i18n;
 mod import;
 mod mcp;
 mod mcp_setup;
+mod migrations;
 mod networth;
 mod quotes;
 mod rules;

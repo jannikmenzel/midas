@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use crate::error::{msg, AppResult};
 use crate::i18n::tr;
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0.1.0.sql")];
+use crate::migrations::ALL as MIGRATIONS;
 
 pub struct AppState {
     db: Mutex<Connection>,
@@ -53,13 +53,35 @@ fn configure(conn: &Connection) -> AppResult<()> {
 
 fn migrate(conn: &Connection) -> AppResult<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
-        let tx = conn.unchecked_transaction()?;
-        tx.execute_batch(sql)?;
-        tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
-        tx.commit()?;
+    if version as usize >= MIGRATIONS.len() {
+        return Ok(());
     }
-    Ok(())
+    conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
+    let result = (|| -> AppResult<()> {
+        for (i, migration) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(migration.sql)?;
+            if let Some(data) = migration.data {
+                data(&tx)?;
+            }
+            tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1))?;
+            let broken: i64 =
+                tx.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                    r.get(0)
+                })?;
+            if broken > 0 {
+                return Err(msg(tr!(
+                    "Migration {} created {broken} invalid references",
+                    "Migration {} hat {broken} ungültige Verknüpfungen erzeugt",
+                    i + 1
+                )));
+            }
+            tx.commit()?;
+        }
+        Ok(())
+    })();
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+    result
 }
 
 #[cfg(test)]
