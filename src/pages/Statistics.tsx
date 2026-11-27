@@ -9,7 +9,7 @@ import { useApp, useDataChanged } from "../lib/nav";
 import { categoryStats, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread, type StatsRange } from "../lib/stats";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
 import { RowChevron } from "../components/RowChevron";
-import { Button, Card, CategoryDot, cx, Dialog, Empty, Field, Kpi, PageHeader, Placeholder, Segmented, Select, Skeleton } from "../components/ui";
+import { Button, Card, CategoryDot, Dialog, Empty, Field, Kpi, PageHeader, Placeholder, Segmented, Select, Skeleton } from "../components/ui";
 
 type Period = { from: string; to: string };
 
@@ -226,7 +226,6 @@ export default function Statistics() {
     return { month, revenue_cents: income, expenses_cents: expenses, profit_cents: income - expenses };
   });
 
-  const net = summary?.net;
   const rate = summary?.rate ?? null;
 
   return (
@@ -256,31 +255,19 @@ export default function Statistics() {
             <Kpi
               label={t("Avg. income per month")}
               value={summary?.income ? cents(summary.income.avg) : <Placeholder className="w-[9ch]" />}
-              sub={summary?.income ? t("Median {amount}", { amount: cents(summary.income.median) }) : <Placeholder className="w-[12ch]" />}
             />
             <Kpi
               label={t("Avg. spending per month")}
               value={summary?.expense ? cents(summary.expense.avg) : <Placeholder className="w-[9ch]" />}
-              sub={summary?.expense ? t("Median {amount}", { amount: cents(summary.expense.median) }) : <Placeholder className="w-[12ch]" />}
             />
             <Kpi
               label={t("Savings rate")}
               tone={rate === null ? undefined : rate >= 0 ? "pos" : "neg"}
               value={summary ? (rate === null ? "–" : pct(rate)) : <Placeholder className="w-[5ch]" />}
-              sub={
-                net ? (
-                  <span className={cx("block truncate", net.avg < 0 && "text-neg")}>
-                    {t(net.avg >= 0 ? "{amount} left" : "{amount} short", { amount: cents(Math.abs(net.avg)) })}
-                  </span>
-                ) : (
-                  <Placeholder className="w-[14ch]" />
-                )
-              }
             />
             <Kpi
               label={t("Spending varies by")}
               value={summary?.expense ? `± ${cents(summary.expense.stdev)}` : <Placeholder className="w-[9ch]" />}
-              sub={summary?.expense ? (summary.expense.cv === null ? "–" : t("{pct} % around the average", { pct: Math.round(summary.expense.cv * 100) })) : <Placeholder className="w-[14ch]" />}
             />
           </div>
 

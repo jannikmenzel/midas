@@ -38,16 +38,13 @@ describe("spread", () => {
       { month: "2026-04", cents: 2000 },
     ])!;
     expect(s.avg).toBe(2000);
-    expect(s.median).toBe(2000);
     expect(s.min).toEqual({ month: "2026-01", cents: 1000 });
     expect(s.max).toEqual({ month: "2026-02", cents: 3000 });
     expect(s.stdev).toBeCloseTo(707.1, 1);
-    expect(s.cv).toBeCloseTo(0.354, 3);
   });
 
-  test("handles empty and zero series", () => {
+  test("is empty without values", () => {
     expect(spread([])).toBeNull();
-    expect(spread([{ month: "2026-01", cents: 0 }])!.cv).toBeNull();
   });
 });
 
@@ -71,7 +68,6 @@ describe("summarize", () => {
     );
     expect(s.income!.avg).toBe(200000);
     expect(s.expense!.avg).toBe(150000);
-    expect(s.net!.avg).toBe(50000);
     expect(s.income!.min).toEqual({ month: "2026-02", cents: 0 });
     expect(s.rate).toBeCloseTo(0.25);
   });

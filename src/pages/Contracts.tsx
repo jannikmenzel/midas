@@ -240,20 +240,17 @@ export default function Contracts() {
         <Kpi
           label={<Short short={t("Fixed costs / month")} long={t("Fixed costs per month")} />}
           value={o ? <AnimatedMoney cents={o.monthly_cost_cents} /> : <Placeholder className="w-[9ch]" />}
-          sub={o ? t("{amount} per year", { amount: money(o.monthly_cost_cents * 12) }) : <Placeholder className="w-[13ch]" />}
         />
         <Kpi
           label={<Short short={t("Income / month")} long={t("Regular income per month")} />}
           value={o ? <AnimatedMoney cents={o.monthly_income_cents} /> : <Placeholder className="w-[9ch]" />}
           tone="pos"
-          sub={o ? t("{amount} per year", { amount: money(o.monthly_income_cents * 12) }) : <Placeholder className="w-[13ch]" />}
         />
         <Kpi
           className="order-first col-span-2 md:order-none md:col-span-1"
           label={t("Left after fixed costs")}
           value={o ? <AnimatedMoney cents={o.monthly_income_cents - o.monthly_cost_cents} /> : <Placeholder className="w-[9ch]" />}
           tone={o && o.monthly_income_cents < o.monthly_cost_cents ? "neg" : undefined}
-          sub={o ? t("{n} active contracts", { n: o.active_count }) : <Placeholder className="w-[13ch]" />}
         />
       </div>
 

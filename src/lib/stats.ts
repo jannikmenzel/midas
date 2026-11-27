@@ -9,17 +9,14 @@ export interface MonthValue {
 
 export interface Spread {
   avg: number;
-  median: number;
   min: MonthValue;
   max: MonthValue;
   stdev: number;
-  cv: number | null;
 }
 
 export interface Summary {
   income: Spread | null;
   expense: Spread | null;
-  net: Spread | null;
   rate: number | null;
 }
 
@@ -72,13 +69,10 @@ export function spread(values: MonthValue[]): Spread | null {
   if (values.length === 0) return null;
   const n = values.length;
   const avg = values.reduce((s, v) => s + v.cents, 0) / n;
-  const sorted = [...values].sort((a, b) => a.cents - b.cents);
-  const mid = Math.floor(n / 2);
-  const median = n % 2 ? sorted[mid].cents : (sorted[mid - 1].cents + sorted[mid].cents) / 2;
   const stdev = Math.sqrt(values.reduce((s, v) => s + (v.cents - avg) ** 2, 0) / n);
   const min = values.reduce((a, b) => (b.cents < a.cents ? b : a));
   const max = values.reduce((a, b) => (b.cents > a.cents ? b : a));
-  return { avg, median, min, max, stdev, cv: avg === 0 ? null : stdev / Math.abs(avg) };
+  return { avg, min, max, stdev };
 }
 
 export function savingsRate(income: number, expense: number): number | null {
@@ -96,7 +90,6 @@ export function summarize(flow: MonthFlow[], months: string[]): Summary {
   return {
     income: spread(rows.map((r) => ({ month: r.month, cents: r.income }))),
     expense: spread(rows.map((r) => ({ month: r.month, cents: r.expense }))),
-    net: spread(rows.map((r) => ({ month: r.month, cents: r.income - r.expense }))),
     rate: savingsRate(income, expense),
   };
 }
