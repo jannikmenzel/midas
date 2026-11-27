@@ -361,7 +361,17 @@ export interface ContractOverview {
   monthly_cost_cents: number;
   monthly_income_cents: number;
   active_count: number;
-  upcoming: { contract_id: string; name: string; date: string; amount_cents: number; color: string | null }[];
+  upcoming: {
+    contract_id: string;
+    name: string;
+    date: string;
+    amount_cents: number;
+    currency: string;
+    color: string | null;
+    category_name: string | null;
+    category_builtin: boolean;
+    account_name: string | null;
+  }[];
 }
 
 export interface Suggestion {

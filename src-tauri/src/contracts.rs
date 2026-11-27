@@ -335,7 +335,11 @@ pub struct Due {
     pub name: String,
     pub date: String,
     pub amount_cents: i64,
+    pub currency: String,
     pub color: Option<String>,
+    pub category_name: Option<String>,
+    pub category_builtin: bool,
+    pub account_name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -371,7 +375,11 @@ pub fn overview_at(conn: &Connection, now: NaiveDate) -> AppResult<ContractOverv
                 name: c.name.clone(),
                 date: iso(d),
                 amount_cents: c.amount_cents,
+                currency: c.currency.clone(),
                 color: c.category_color.clone(),
+                category_name: c.category_name.clone(),
+                category_builtin: c.category_builtin,
+                account_name: c.account_name.clone(),
             });
             d = freq.next_on_or_after(first, d + Duration::days(1));
         }

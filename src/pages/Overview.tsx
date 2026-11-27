@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { ArrowRight, Plus, Wallet } from "lucide-react";
 import { date, money, pctChange } from "../lib/format";
 import { useQuery } from "../lib/hooks";
@@ -9,9 +9,7 @@ import { useApp, useDataChanged } from "../lib/nav";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
 import { RowChevron } from "../components/RowChevron";
-import { Amount, AnimatedMoney, Button, Card, CategoryDot, Empty, Kpi, PageHeader, Placeholder, Skeleton } from "../components/ui";
-
-const ROW = "group flex w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left last:border-0 hover:bg-subtle";
+import { Amount, AnimatedMoney, Button, Card, CategoryBadge, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Skeleton } from "../components/ui";
 
 function monthKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -118,13 +116,34 @@ function UpcomingCard() {
       ) : (
         <ul>
           {items.slice(0, 6).map((u) => (
-            <li key={`${u.contract_id}-${u.date}`}>
-              <button type="button" onClick={() => go("contracts")} className={ROW}>
-                <CategoryDot color={u.color} />
-                <span className="min-w-0 flex-1 truncate text-body">{u.name}</span>
-                <span className="text-xs text-muted">{date(u.date)}</span>
-                <Amount cents={u.amount_cents} className="min-w-24 text-right text-body" />
-                <RowChevron />
+            <li key={`${u.contract_id}-${u.date}`} className="border-b border-line last:border-0" style={u.color ? ({ "--tint": u.color } as CSSProperties) : undefined}>
+              <button
+                type="button"
+                onClick={() => go("contracts")}
+                className={cx(
+                  "group flex w-full items-center gap-3 px-3 py-2.5 text-left md:px-4 touch:py-3",
+                  u.color
+                    ? "bg-[color-mix(in_srgb,var(--tint)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)] active:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)]"
+                    : "hover:bg-subtle active:bg-subtle",
+                )}
+              >
+                <span className="flex size-3.5 shrink-0 items-center justify-center touch:size-5">
+                  <CategoryDot color={u.color} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body">{u.name}</span>
+                  <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted">
+                    {u.category_name ? (
+                      <CategoryBadge color={u.color}>{translated(u.category_name, u.category_builtin)}</CategoryBadge>
+                    ) : (
+                      <span className="text-warn">{t("Uncategorized")}</span>
+                    )}
+                  </span>
+                </span>
+                <span className="flex shrink-0 flex-col items-end gap-0.5">
+                  <Amount cents={u.amount_cents} currency={u.currency} className="text-body" />
+                  <span className="text-2xs text-muted">{date(u.date)}</span>
+                </span>
               </button>
             </li>
           ))}
