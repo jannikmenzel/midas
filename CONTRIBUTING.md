@@ -9,9 +9,7 @@ Thanks for your interest in improving Midas! Bug reports, ideas and pull request
 
 ## Setup
 
-Requirements: Node 20+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. The Rust
-version is pinned in `rust-toolchain.toml` and installed automatically by `rustup`. Android needs Android Studio with
-the NDK, and `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME` set.
+Requirements: Node 20+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system. The Rust version is pinned in `rust-toolchain.toml` and installed automatically by `rustup`. Android needs Android Studio with the NDK, and `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME` set.
 
 ```bash
 npm install
@@ -34,8 +32,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-The third-party license notices bundled with the app are generated during the release build. To inspect them
-locally, install [cargo-about](https://github.com/EmbarkStudios/cargo-about) and run:
+The third-party license notices bundled with the app are generated during the release build. To inspect them locally, install [cargo-about](https://github.com/EmbarkStudios/cargo-about) and run:
 
 ```bash
 cargo install cargo-about --locked --features cli

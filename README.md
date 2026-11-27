@@ -6,22 +6,13 @@
 
 **Local personal finance for phone and desktop.**
 
-[![CI](https://github.com/jannikmenzel/midas/actions/workflows/ci.yml/badge.svg)](https://github.com/jannikmenzel/midas/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/jannikmenzel/midas?include_prereleases&sort=semver)](https://github.com/jannikmenzel/midas/releases)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
-[![Platform: macOS, Windows, Linux, Android](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](#installation)
+[![CI](https://github.com/jannikmenzel/midas/actions/workflows/ci.yml/badge.svg)](https://github.com/jannikmenzel/midas/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/jannikmenzel/midas?include_prereleases&sort=semver)](https://github.com/jannikmenzel/midas/releases) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Platform: macOS, Windows, Linux, Android](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-lightgrey.svg)](#installation)
 <br />
-[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://tauri.app)
-[![Rust](https://img.shields.io/badge/Rust-1.95-000000.svg?logo=rust)](https://www.rust-lang.org)
-[![React 18](https://img.shields.io/badge/React-18-61DAFB.svg?logo=react&logoColor=black)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4.svg?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
-[![SQLite](https://img.shields.io/badge/SQLite-local-003B57.svg?logo=sqlite&logoColor=white)](https://www.sqlite.org)
+[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://tauri.app) [![Rust](https://img.shields.io/badge/Rust-1.95-000000.svg?logo=rust)](https://www.rust-lang.org) [![React 18](https://img.shields.io/badge/React-18-61DAFB.svg?logo=react&logoColor=black)](https://react.dev) [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org) [![Tailwind CSS 4](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4.svg?logo=tailwindcss&logoColor=white)](https://tailwindcss.com) [![SQLite](https://img.shields.io/badge/SQLite-local-003B57.svg?logo=sqlite&logoColor=white)](https://www.sqlite.org)
 
 </div>
 
-Midas keeps track of your accounts, spending, contracts and investments without a cloud account. Everything stays in a
-SQLite database on your device. It is the personal-finance sibling of [Midnight](https://github.com/jannikmenzel/midnight).
+Midas keeps track of your accounts, spending, contracts and investments without a cloud account. Everything stays in a SQLite database on your device. It is the personal-finance sibling of [Midnight](https://github.com/jannikmenzel/midnight).
 
 <img src="docs/screenshots/overview.webp" alt="Midas overview with net worth, income and spending this month, cash flow chart, spending by category and upcoming contract payments" />
 
@@ -53,61 +44,43 @@ All screenshots show fictional demo data.
 
 ## Privacy
 
-Midas has no account, no server and no tracking. All data stays on your device. It makes only two kinds of network
-requests:
+Midas has no account, no server and no tracking. All data stays on your device. It makes only two kinds of network requests:
 
-- **Updates:** Midas asks GitHub Releases whether a new version exists. This can be turned off in
-  **Settings / General / Updates**.
-- **Prices:** once turned on in **Settings / General / Price service**, Midas sends the ISIN or ticker of your
-  securities to Yahoo Finance and nothing else. It is off by default.
+- **Updates:** Midas asks GitHub Releases whether a new version exists. This can be turned off in **Settings / General / Updates**.
+- **Prices:** once turned on in **Settings / General / Price service**, Midas sends the ISIN or ticker of your securities to Yahoo Finance and nothing else. It is off by default.
 
 ## Installation
 
 All downloads are on [Releases](https://github.com/jannikmenzel/midas/releases).
 
-**macOS:** download the `.dmg` for Apple Silicon (`aarch64`) or Intel (`x64`) and drag Midas into **Applications**.
-The app is not notarized by Apple, so macOS blocks it on first launch. Open **System Settings / Privacy & Security** and
-click **Open Anyway**, or remove the quarantine flag:
+**macOS:** download the `.dmg` for Apple Silicon (`aarch64`) or Intel (`x64`) and drag Midas into **Applications**. The app is not notarized by Apple, so macOS blocks it on first launch. Open **System Settings / Privacy & Security** and click **Open Anyway**, or remove the quarantine flag:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/Midas.app
 ```
 
-**Windows:** run the `x64-setup.exe` or the `.msi`. The installer is not signed, so SmartScreen may warn on first
-launch. Click **More info / Run anyway**.
+**Windows:** run the `x64-setup.exe` or the `.msi`. The installer is not signed, so SmartScreen may warn on first launch. Click **More info / Run anyway**.
 
-**Linux:** use the `.AppImage` (make it executable with `chmod +x`) or install the `.deb` with
-`sudo apt install ./Midas_*_amd64.deb`.
+**Linux:** use the `.AppImage` (make it executable with `chmod +x`) or install the `.deb` with `sudo apt install ./Midas_*_amd64.deb`.
 
-**Android:** download the `android_aarch64.apk` on the phone and open it. Android asks once to allow installs from
-your browser or file manager.
+**Android:** download the `android_aarch64.apk` on the phone and open it. Android asks once to allow installs from your browser or file manager.
 
-Midas checks GitHub Releases for new versions and offers to install them. On Android it downloads the new APK, which
-you open to install. The check can be turned off in **Settings / General / Updates**.
+Midas checks GitHub Releases for new versions and offers to install them. On Android it downloads the new APK, which you open to install. The check can be turned off in **Settings / General / Updates**.
 
 ## Importing CSV files
 
-Export your transactions from online banking, or the order history from your broker, as CSV. Then use **Import** on the
-Transactions page for bank statements, or on the Wealth page for orders.
+Export your transactions from online banking, or the order history from your broker, as CSV. Then use **Import** on the Transactions page for bank statements, or on the Wealth page for orders.
 
-- Midas finds the header row and the columns by their names in German or English, and the ISIN column by its content.
-  Every column can be reassigned in the **Table** view.
-- Bank statements need a date and an amount, or separate debit and credit columns. Orders need a date and an ISIN or
-  security name. Buys, sells, savings plans and dividends are imported, other rows are skipped.
-- A row counts as already there if the account has a booking with the same amount within three days, or an order for
-  the same security, type and quantity. Each existing entry is matched only once, so two identical payments on the
-  same day stay two payments.
-- Unknown securities are created on import. Selling more than the depot holds stops the import, because older orders
-  are probably missing from the file.
+- Midas finds the header row and the columns by their names in German or English, and the ISIN column by its content. Every column can be reassigned in the **Table** view.
+- Bank statements need a date and an amount, or separate debit and credit columns. Orders need a date and an ISIN or security name. Buys, sells, savings plans and dividends are imported, other rows are skipped.
+- A row counts as already there if the account has a booking with the same amount within three days, or an order for the same security, type and quantity. Each existing entry is matched only once, so two identical payments on the same day stay two payments.
+- Unknown securities are created on import. Selling more than the depot holds stops the import, because older orders are probably missing from the file.
 
-Tested with exports in the layout of DKB, Sparkasse, Scalable Capital, Trade Republic and Portfolio Performance. Other
-formats usually work after assigning the columns once.
+Tested with exports in the layout of DKB, Sparkasse, Scalable Capital, Trade Republic and Portfolio Performance. Other formats usually work after assigning the columns once.
 
 ## Development
 
-Requirements: Node 20+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system (Xcode
-Command Line Tools on macOS, MSVC build tools on Windows, WebKitGTK on Linux). Android needs Android Studio with the
-NDK, and `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME` set. The Rust version is pinned in `rust-toolchain.toml`.
+Requirements: Node 20+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system (Xcode Command Line Tools on macOS, MSVC build tools on Windows, WebKitGTK on Linux). Android needs Android Studio with the NDK, and `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME` set. The Rust version is pinned in `rust-toolchain.toml`.
 
 ```bash
 npm install
@@ -118,9 +91,7 @@ npm test
 cd src-tauri && cargo test
 ```
 
-Releases for macOS, Windows, Linux and Android are built by GitHub Actions when a `v*` tag is pushed
-(`.github/workflows/release.yml`) and published as a draft release. Installed apps pick up an update once the draft is
-published. The workflow needs these repository secrets:
+Releases for macOS, Windows, Linux and Android are built by GitHub Actions when a `v*` tag is pushed (`.github/workflows/release.yml`) and published as a draft release. Installed apps pick up an update once the draft is published. The workflow needs these repository secrets:
 
 | Secret | Content |
 | --- | --- |
@@ -129,11 +100,9 @@ published. The workflow needs these repository secrets:
 | `ANDROID_KEYSTORE_BASE64` | The Android keystore, base64 encoded |
 | `ANDROID_KEY_PASSWORD` | Password of the keystore and its key `midas` |
 
-The public updater key is in `plugins.updater` in `src-tauri/tauri.conf.json`. Both keys must stay the same for the
-lifetime of the app. A new updater key or keystore means installed apps can no longer update.
+The public updater key is in `plugins.updater` in `src-tauri/tauri.conf.json`. Both keys must stay the same for the lifetime of the app. A new updater key or keystore means installed apps can no longer update.
 
-In development, `MIDAS_FAKE_UPDATE=0.2.0 npm run tauri dev` offers a fake version at startup and on **Check now**
-instead of asking GitHub.
+In development, `MIDAS_FAKE_UPDATE=0.2.0 npm run tauri dev` offers a fake version at startup and on **Check now** instead of asking GitHub.
 
 ### Android APK
 
@@ -141,12 +110,9 @@ instead of asking GitHub.
 npm run tauri android build -- --apk --target aarch64
 ```
 
-The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/release/`. `--target aarch64` builds for
-current phones only and keeps the file small. Leave it out to include all architectures.
+The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/release/`. `--target aarch64` builds for current phones only and keeps the file small. Leave it out to include all architectures.
 
-Without a key the release APK is unsigned and Android refuses to install it. To sign it locally, create
-`src-tauri/gen/android/keystore.properties` with the path and password of the release keystore. The file is ignored by
-Git.
+Without a key the release APK is unsigned and Android refuses to install it. To sign it locally, create `src-tauri/gen/android/keystore.properties` with the path and password of the release keystore. The file is ignored by Git.
 
 ```properties
 storeFile=/Users/you/midas-release.jks
@@ -154,25 +120,17 @@ keyAlias=midas
 password=your-keystore-password
 ```
 
-The app needs only the internet permission, for update checks and the optional price update. Android's cloud backup skips Midas data,
-a direct transfer to a new phone still includes it.
+The app needs only the internet permission, for update checks and the optional price update. Android's cloud backup skips Midas data, a direct transfer to a new phone still includes it.
 
 ### Database
 
-The database schema lives in `src-tauri/migrations/`. Until the first release, schema changes go into `0.1.0.sql`.
-After that, each change gets an additional, sequentially numbered file registered in `MIGRATIONS` in
-`src-tauri/src/db.rs`. New backend commands are registered in `src-tauri/src/commands.rs`. Each entry there becomes
-both a Tauri command and an MCP tool.
+The database schema lives in `src-tauri/migrations/`. New schema changes go into an additional file named after the version that ships them and are registered in `ALL` in `src-tauri/src/migrations.rs`. New backend commands are registered in `src-tauri/src/commands.rs`. Each entry there becomes both a Tauri command and an MCP tool.
 
 ## MCP server
 
-`midas-mcp` offers the app's features as MCP tools over stdio, for reading and writing. It works directly on the same
-database and also runs while the app is closed. Updates with missing fields are rejected. Imports and settings can only
-be changed inside the app. Under **Settings / General / MCP server**, access can be limited to reading. The server
-exists on desktop only.
+`midas-mcp` offers the app's features as MCP tools over stdio, for reading and writing. It works directly on the same database and also runs while the app is closed. Updates with missing fields are rejected. Imports and settings can only be changed inside the app. Under **Settings / General / MCP server**, access can be limited to reading. The server exists on desktop only.
 
-The installed app ships with the server, and **Settings / General / MCP server** shows its path on your system. On
-macOS:
+The installed app ships with the server, and **Settings / General / MCP server** shows its path on your system. On macOS:
 
 ```bash
 claude mcp add midas -- /Applications/Midas.app/Contents/MacOS/midas-mcp
@@ -189,14 +147,11 @@ claude mcp add midas -- "$PWD/target/release/midas-mcp"
 
 ## Data
 
-Data is stored in `~/Library/Application Support/app.midas/` on macOS, `%APPDATA%\app.midas\` on Windows and
-`~/.local/share/app.midas/` on Linux, in the database `midas.db`. On Android it lives in the app's private storage.
-Back up this folder to keep your data safe.
+Data is stored in `~/Library/Application Support/app.midas/` on macOS, `%APPDATA%\app.midas\` on Windows and `~/.local/share/app.midas/` on Linux, in the database `midas.db`. On Android it lives in the app's private storage. Back up this folder to keep your data safe.
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and conventions. Notable changes
-are listed in [CHANGELOG.md](CHANGELOG.md). Please never attach real bank statements or account numbers to issues.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and conventions. Notable changes are listed in [CHANGELOG.md](CHANGELOG.md). Please never attach real bank statements or account numbers to issues.
 
 ## License
 
@@ -204,9 +159,6 @@ Copyright (c) 2026 Jannik Menzel. Licensed under AGPL-3.0, see `LICENSE`.
 
 Third-party components:
 
-- **Interface fonts:** Hedvig Letters Serif and JetBrains Mono, licensed under the
-  [SIL Open Font License 1.1](https://openfontlicense.org).
-- **Libraries:** All Rust crates and npm packages shipped with the app are listed with their licenses in
-  `THIRD_PARTY_NOTICES.txt`, which is bundled with the app together with `LICENSE`. The file is generated during the
-  release build by `scripts/third_party_notices.sh`.
+- **Interface fonts:** Hedvig Letters Serif and JetBrains Mono, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org).
+- **Libraries:** All Rust crates and npm packages shipped with the app are listed with their licenses in `THIRD_PARTY_NOTICES.txt`, which is bundled with the app together with `LICENSE`. The file is generated during the release build by `scripts/third_party_notices.sh`.
 - **Prices:** The optional price update uses public Yahoo Finance endpoints. Midas is not affiliated with Yahoo.
