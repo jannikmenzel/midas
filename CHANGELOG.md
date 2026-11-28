@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file. The format is b
 - New import columns for currency and balance
 - Search transactions by date: a day, a month or a year in the search field filters the list, for example "11.2024" or "Rewe November 2024"
 - On phones a scrubber with the month appears while scrolling the transactions and jumps to the month it is dragged to
+- The savings rate in the statistics also shows the average amount saved per month
 
 ### Fixed
 

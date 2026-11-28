@@ -263,7 +263,22 @@ export default function Statistics() {
             <Kpi
               label={t("Savings rate")}
               tone={rate === null ? undefined : rate >= 0 ? "pos" : "neg"}
-              value={summary ? (rate === null ? "–" : pct(rate)) : <Placeholder className="w-[5ch]" />}
+              value={
+                summary ? (
+                  rate === null ? (
+                    "–"
+                  ) : (
+                    <span className="flex flex-wrap items-baseline gap-x-2">
+                      <span>{pct(rate)}</span>
+                      {summary.income && summary.expense && (
+                        <span className="text-body font-medium text-muted">{money(Math.round(summary.income.avg - summary.expense.avg), "EUR", { sign: true })}</span>
+                      )}
+                    </span>
+                  )
+                ) : (
+                  <Placeholder className="w-[5ch]" />
+                )
+              }
             />
             <Kpi
               label={t("Spending varies by")}
