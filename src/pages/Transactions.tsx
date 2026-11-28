@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeftRight, Clock, Diff, Plus, Shapes, Upload, Wallet, X } from "lucide-react";
-import { api, errorMessage, type Transaction, type TransactionFilter, type TransactionKind } from "../lib/api";
+import { api, errorMessage, type Transaction, type TransactionFilter, type TransactionKind, type TransactionPage } from "../lib/api";
 import { date, money, PERIODS, periodRange, type PeriodKey } from "../lib/format";
 import { useAsync, useDebounced, useQuery } from "../lib/hooks";
 import { queries } from "../lib/queries";
@@ -33,6 +33,19 @@ import {
 } from "../components/ui";
 
 const PAGE = 50;
+const CHUNK = 1000;
+
+export async function loadUpTo(filter: TransactionFilter): Promise<TransactionPage & { requested: number }> {
+  const want = filter.limit ?? PAGE;
+  const first = await api.listTransactions({ ...filter, limit: Math.min(want, CHUNK), offset: 0 });
+  const items = [...first.items];
+  while (items.length < want && items.length < first.total_count) {
+    const next = await api.listTransactions({ ...filter, limit: Math.min(want - items.length, CHUNK), offset: items.length });
+    if (next.items.length === 0) break;
+    items.push(...next.items);
+  }
+  return { ...first, items, requested: want };
+}
 const NONE = "__none";
 
 function dayLabel(iso: string): string {
@@ -218,7 +231,7 @@ export default function Transactions() {
     setLimit(PAGE);
   }, [filterKey]);
 
-  const page = useAsync(() => api.listTransactions(filter), [JSON.stringify(filter)], `transactions:${JSON.stringify(filter)}`);
+  const page = useAsync(() => loadUpTo(filter), [JSON.stringify(filter)], `transactions:${JSON.stringify(filter)}`);
   const accounts = useQuery(queries.accounts());
   const categories = useQuery(queries.categories());
 
@@ -276,7 +289,7 @@ export default function Transactions() {
     setAccountIds([]);
   };
   const d = page.data;
-  const hasMore = Boolean(d && d.total_count > items.length);
+  const hasMore = Boolean(d && d.total_count > items.length && items.length >= d.requested);
 
   useEffect(() => {
     const el = more.current;
@@ -407,7 +420,7 @@ export default function Transactions() {
                 </ul>
               </section>
             ))}
-            {d && d.total_count > items.length && (
+            {d && hasMore && (
               <div ref={more} className="flex justify-center border-t border-line p-3">
                 <Button onClick={() => setLimit((l) => l + PAGE)} loading={page.loading} className="max-md:w-full">
                   {t("Show more ({n} left)", { n: d.total_count - items.length })}

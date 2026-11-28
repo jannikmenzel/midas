@@ -20,6 +20,7 @@ All notable changes to this project are documented in this file. The format is b
 - Contracts only take payments near their amount, so an Amazon subscription no longer collects every Amazon purchase
 - Contract names match regardless of case, umlauts and spaces, and also in the purpose
 - Importing again no longer creates a second contract next to an existing one that lost its payments
+- The transaction list loads past 1,000 bookings instead of flickering at the end
 
 ## [0.4.0] - 2026-11-27
 
