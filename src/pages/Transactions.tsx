@@ -12,8 +12,11 @@ import { useBackClose } from "../components/overlay";
 import { TransactionSheet, type TransactionTarget } from "../components/TransactionSheet";
 import { ImportDialog } from "../components/ImportDialog";
 import { DeleteButton } from "../components/DeleteButton";
+import { DateScrubber, monthsBetween } from "../components/DateScrubber";
+import { parseDateQuery } from "../lib/datequery";
 import {
   Amount,
+  Badge,
   Button,
   Card,
   CategoryBadge,
@@ -213,9 +216,10 @@ export default function Transactions() {
   const [importing, setImporting] = useState(params.import === "1");
   const debounced = useDebounced(search);
 
-  const range = period === "custom" ? custom : period === "all" ? null : periodRange(period);
+  const dateQuery = useMemo(() => parseDateQuery(debounced), [debounced]);
+  const range = dateQuery ?? (period === "custom" ? custom : period === "all" ? null : periodRange(period));
   const filter: TransactionFilter = {
-    search: debounced,
+    search: dateQuery ? dateQuery.rest : debounced,
     account_ids: accountIds,
     category_ids: categoryIds.filter((c) => c !== NONE),
     uncategorized: categoryIds.includes(NONE),
@@ -291,6 +295,53 @@ export default function Transactions() {
   const d = page.data;
   const hasMore = Boolean(d && d.total_count > items.length && items.length >= d.requested);
 
+  const root = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  useEffect(() => setScroller(root.current?.closest("main") ?? null), []);
+
+  const total = d?.total_count ?? 0;
+  const [oldest, setOldest] = useState<string | null>(null);
+  useEffect(() => {
+    if (!total) return setOldest(null);
+    let live = true;
+    api
+      .listTransactions({ ...filter, limit: 1, offset: total - 1 })
+      .then((p) => live && setOldest(p.items[0]?.date ?? null))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [filterKey, total]);
+  const newest = items[0]?.date;
+  const months = useMemo(() => (newest && oldest ? monthsBetween(newest.slice(0, 7), oldest) : []), [newest, oldest]);
+
+  const [target, setTarget] = useState<string | null>(null);
+  const scrollToMonth = (month: string) => {
+    const end = `${month}-31`;
+    const sections = root.current?.querySelectorAll<HTMLElement>("[data-day]") ?? [];
+    const hit = [...sections].find((s) => (s.dataset.day ?? "") <= end);
+    hit?.scrollIntoView({ block: "start" });
+    return Boolean(hit);
+  };
+  const jump = async (month: string) => {
+    const loadedTo = items[items.length - 1]?.date;
+    if (loadedTo && (loadedTo <= `${month}-31` || !hasMore)) {
+      scrollToMonth(month);
+      return;
+    }
+    const start = `${month}-01`;
+    try {
+      const upTo = await api.listTransactions({ ...filter, from: filter.from && filter.from > start ? filter.from : start, limit: 1, offset: 0 });
+      setTarget(month);
+      setLimit((l) => Math.max(l, upTo.total_count + PAGE));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  useEffect(() => {
+    if (target && !page.loading && scrollToMonth(target)) setTarget(null);
+  }, [target, page.data, page.loading]);
+
   useEffect(() => {
     const el = more.current;
     if (!el || !hasMore || page.loading || typeof IntersectionObserver === "undefined") return;
@@ -300,7 +351,8 @@ export default function Transactions() {
   }, [hasMore, page.loading]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={root} className="flex flex-col gap-4">
+      <DateScrubber container={scroller} months={months} onJump={jump} />
       <PageHeader
         title={t("Transactions")}
         subtitle={t("Everything that comes in and goes out, sorted by category.")}
@@ -319,9 +371,22 @@ export default function Transactions() {
 
       <div className="flex flex-wrap items-center gap-2 max-md:gap-x-1">
         {showSearch && (
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("Search…")} enterKeyHint="search" className="w-full sm:w-auto sm:min-w-48 sm:flex-1" />
+          <div className="relative w-full sm:w-auto sm:min-w-48 sm:flex-1">
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("Search…")}
+              enterKeyHint="search"
+              className={cx("w-full", dateQuery && "pr-36")}
+            />
+            {dateQuery && (
+              <Badge tone="info" className="pointer-events-none absolute top-1/2 right-1.5 max-w-[8.5rem] -translate-y-1/2 truncate">
+                {dateQuery.label}
+              </Badge>
+            )}
+          </div>
         )}
-        <Select value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label={t("Period")}>
+        <Select value={period} onChange={(e) => setPeriod(e.target.value as PeriodKey)} disabled={Boolean(dateQuery)} className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label={t("Period")}>
           {custom && <option value="custom">{t("{from} to {to}", { from: date(custom.from), to: date(custom.to) })}</option>}
           {PERIODS.map((p) => (
             <option key={p.key} value={p.key}>
@@ -400,7 +465,7 @@ export default function Transactions() {
               </div>
             )}
             {groups.map((g) => (
-              <section key={g.day}>
+              <section key={g.day} data-day={g.day}>
                 <header className="sticky top-0 z-[1] flex items-center justify-between border-b border-line bg-subtle px-3 py-1.5 text-xs text-muted md:px-4 touch:py-2">
                   <span>{dayLabel(g.day)}</span>
                   <span className="tabular">{money(g.sum, "EUR", { sign: true })}</span>
