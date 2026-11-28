@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{msg, AppResult};
 use crate::i18n::tr;
-use crate::util::{iso, new_id, now_ts};
+use crate::util::{fold, iso, new_id, now_ts};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawTransaction {
@@ -19,12 +19,48 @@ pub struct RawTransaction {
     pub purpose: Option<String>,
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BalanceCheck {
+    pub date: String,
+    pub file_cents: i64,
+    pub midas_cents: i64,
+}
+
+#[derive(Debug, Default, Serialize, PartialEq)]
 pub struct ImportResult {
     pub imported: usize,
     pub duplicates: usize,
     pub skipped: usize,
     pub contracts: usize,
+    pub transfers: usize,
+    pub other_currency: usize,
+    pub balance: Option<BalanceCheck>,
+}
+
+#[derive(Debug, Default)]
+pub struct Parsed {
+    pub rows: Vec<RawTransaction>,
+    pub skipped: usize,
+    pub other_currency: usize,
+    pub balance: Option<(NaiveDate, i64)>,
+}
+
+fn account_currency(conn: &Connection, account_id: &str) -> AppResult<String> {
+    conn.query_row(
+        "SELECT currency FROM accounts WHERE id = ?1",
+        params![account_id],
+        |r| r.get(0),
+    )
+    .map_err(|_| msg(tr!("Account not found", "Konto nicht gefunden")))
+}
+
+fn balance_on(conn: &Connection, account_id: &str, date: NaiveDate) -> AppResult<i64> {
+    Ok(conn.query_row(
+        "SELECT a.opening_balance_cents + coalesce((SELECT SUM(amount_cents) FROM transactions WHERE account_id = a.id AND date <= ?2), 0)
+         FROM accounts a WHERE a.id = ?1",
+        params![account_id, iso(date)],
+        |r| r.get(0),
+    )?)
 }
 
 fn fingerprint(t: &RawTransaction, n: usize) -> String {
@@ -97,16 +133,15 @@ pub fn ingest(
     account_id: &str,
     source: &str,
     file_name: Option<String>,
-    rows: Vec<RawTransaction>,
-    skipped: usize,
+    parsed: Parsed,
 ) -> AppResult<ImportResult> {
-    let currency: String = conn
-        .query_row(
-            "SELECT currency FROM accounts WHERE id = ?1",
-            params![account_id],
-            |r| r.get(0),
-        )
-        .map_err(|_| msg(tr!("Account not found", "Konto nicht gefunden")))?;
+    let currency = account_currency(conn, account_id)?;
+    let Parsed {
+        rows,
+        skipped,
+        other_currency,
+        balance,
+    } = parsed;
     let tx = conn.unchecked_transaction()?;
     let import_id = new_id();
     let now = now_ts();
@@ -142,16 +177,28 @@ pub fn ingest(
         }
     }
     crate::rules::apply_to(&tx, &inserted)?;
+    let transfers = crate::transfers::link_new(&tx, &inserted)?;
     tx.execute(
         "UPDATE imports SET imported = ?2, duplicates = ?3 WHERE id = ?1",
         params![import_id, inserted.len(), duplicates],
     )?;
     tx.commit()?;
+    let balance = match balance {
+        Some((date, file_cents)) => Some(BalanceCheck {
+            date: iso(date),
+            file_cents,
+            midas_cents: balance_on(conn, account_id, date)?,
+        }),
+        None => None,
+    };
     Ok(ImportResult {
         imported: inserted.len(),
         duplicates,
         skipped,
         contracts: crate::detect::adopt(conn)?,
+        transfers,
+        other_currency,
+        balance,
     })
 }
 
@@ -282,6 +329,7 @@ pub fn parse_date_any(raw: &str) -> Option<NaiveDate> {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(default)]
 pub struct CsvMapping {
     pub delimiter: String,
     pub header_row: Option<usize>,
@@ -293,6 +341,11 @@ pub struct CsvMapping {
     pub counterparty_col: Option<usize>,
     pub iban_col: Option<usize>,
     pub purpose_col: Option<usize>,
+    pub currency_col: Option<usize>,
+    pub balance_col: Option<usize>,
+    pub status_col: Option<usize>,
+    pub code_col: Option<usize>,
+    pub related_col: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -307,10 +360,49 @@ pub(crate) fn has(cell: &str, words: &[&str]) -> bool {
 
 const VALUE_DATE: &[&str] = &["valuta", "wertstellung", "value date"];
 const DATE: &[&str] = &["buchungstag", "buchungsdatum", "datum", "date", "buchung"];
-const AMOUNT: &[&str] = &["betrag", "amount", "umsatz", "wert"];
+const AMOUNT: &[&str] = &["netto", "betrag", "amount", "umsatz", "brutto", "wert"];
 const NOT_AMOUNT: &[&str] = &[
-    "typ", "art", "status", "währung", "waehrung", "currency", "stellung",
+    "typ",
+    "art",
+    "status",
+    "währung",
+    "waehrung",
+    "currency",
+    "stellung",
+    "ursprung",
+    "auslagen",
+    "saldo",
+    "kontostand",
+    "guthaben",
+    "balance",
+    "entgelt",
+    "gebühr",
+    "gebuehr",
+    "steuer",
+    "fee",
 ];
+const CURRENCY: &[&str] = &["währung", "waehrung", "currency"];
+const BALANCE: &[&str] = &["guthaben", "saldo", "kontostand", "balance"];
+const PENDING: &[&str] = &["vorgemerkt", "pending", "ausstehend"];
+const HOLDS: &[&str] = &[
+    "einbehaltung fuer offene autorisierung",
+    "rueckbuchung allgemeiner einbehaltung",
+    "account hold for open authorization",
+    "reversal of general account hold",
+];
+
+fn amount_column(cells: &[String]) -> Option<usize> {
+    cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| !has(c, NOT_AMOUNT))
+        .filter_map(|(i, c)| {
+            let rank = AMOUNT.iter().position(|w| c.contains(w))?;
+            Some((!c.trim().starts_with(AMOUNT[rank]), rank, i))
+        })
+        .min()
+        .map(|(_, _, i)| i)
+}
 const DEBIT: &[&str] = &["soll", "ausgang", "debit", "lastschrift"];
 const CREDIT: &[&str] = &["haben", "eingang", "credit", "gutschrift"];
 const IBAN: &[&str] = &["iban", "kontonummer", "account number"];
@@ -347,7 +439,9 @@ fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
     };
     if let Some(h) = header {
         for (i, cell) in rows[h].iter().map(|c| c.to_lowercase()).enumerate() {
-            let slot = if has(&cell, VALUE_DATE) {
+            let slot = if has(&cell, BALANCE) || has(&cell, CURRENCY) {
+                continue;
+            } else if has(&cell, VALUE_DATE) {
                 &mut m.value_date_col
             } else if has(&cell, IBAN) {
                 &mut m.iban_col
@@ -370,12 +464,15 @@ fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
                 *slot = Some(i);
             }
         }
-        let cells: Vec<String> = rows[h].iter().map(|c| c.to_lowercase()).collect();
-        m.amount_col = AMOUNT.iter().find_map(|word| {
-            cells
-                .iter()
-                .position(|c| c.contains(word) && !has(c, NOT_AMOUNT))
-        });
+        let cells: Vec<String> = rows[h].iter().map(|c| c.trim().to_lowercase()).collect();
+        let find = |words: &[&str]| cells.iter().position(|c| has(c, words));
+        let exact = |words: &[&str]| cells.iter().position(|c| words.contains(&c.as_str()));
+        m.amount_col = amount_column(&cells);
+        m.currency_col = find(CURRENCY);
+        m.balance_col = find(BALANCE);
+        m.status_col = find(&["status"]).or_else(|| exact(&["info"]));
+        m.code_col = exact(&["transaktionscode", "transaction id"]);
+        m.related_col = find(&["zugehöriger transaktionscode", "reference txn id"]);
     }
     if m.amount_col.is_some() {
         m.debit_col = None;
@@ -413,7 +510,12 @@ pub fn csv_preview(_conn: &Connection, bytes: Vec<u8>) -> AppResult<CsvPreview> 
     })
 }
 
-pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping) -> AppResult<(Vec<RawTransaction>, usize)> {
+fn latest(balances: &[(NaiveDate, i64)]) -> Option<(NaiveDate, i64)> {
+    let (first, last) = (balances.first()?, balances.last()?);
+    Some(if first.0 > last.0 { *first } else { *last })
+}
+
+pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppResult<Parsed> {
     let date_col = m
         .date_col
         .ok_or_else(|| msg(tr!("Choose the date column", "Spalte für das Datum wählen")))?;
@@ -429,13 +531,30 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping) -> AppResult<(Vec<RawTra
             .filter(|s| !s.is_empty())
     };
     let start = m.header_row.map(|h| h + 1).unwrap_or(0);
-    let mut out = Vec::new();
-    let mut skipped = 0;
-    for r in rows.iter().skip(start) {
+    let body = &rows[start.min(rows.len())..];
+    let names: HashMap<String, String> = body
+        .iter()
+        .filter_map(|r| Some((cell(r, m.code_col)?, cell(r, m.counterparty_col)?)))
+        .collect();
+    let mut out = Parsed::default();
+    let mut balances = Vec::new();
+    let mut held = 0;
+    for r in body {
         let Some(date) = cell(r, Some(date_col)).and_then(|d| parse_date_any(&d)) else {
-            skipped += 1;
+            out.skipped += 1;
             continue;
         };
+        if cell(r, m.currency_col).is_some_and(|c| !c.eq_ignore_ascii_case(currency)) {
+            out.other_currency += 1;
+            continue;
+        }
+        if cell(r, m.status_col).is_some_and(|s| has(&s.to_lowercase(), PENDING)) {
+            out.skipped += 1;
+            continue;
+        }
+        if let Some(balance) = cell(r, m.balance_col).and_then(|b| parse_fixed(&b, 2)) {
+            balances.push((date, balance));
+        }
         let amount = match m.amount_col {
             Some(c) => cell(r, Some(c)).and_then(|a| parse_fixed(&a, 2)),
             None => {
@@ -451,20 +570,31 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping) -> AppResult<(Vec<RawTra
             }
         };
         let Some(amount) = amount.filter(|a| *a != 0 && a.abs() <= MAX_CENTS) else {
-            skipped += 1;
+            out.skipped += 1;
             continue;
         };
-        out.push(RawTransaction {
+        let purpose =
+            cell(r, m.purpose_col).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "));
+        if purpose
+            .as_deref()
+            .is_some_and(|p| HOLDS.iter().any(|h| fold(p).contains(h)))
+        {
+            held += amount;
+            out.skipped += 1;
+            continue;
+        }
+        out.rows.push(RawTransaction {
             date,
             value_date: cell(r, m.value_date_col).and_then(|d| parse_date_any(&d)),
             amount_cents: amount,
-            counterparty: cell(r, m.counterparty_col),
+            counterparty: cell(r, m.counterparty_col)
+                .or_else(|| cell(r, m.related_col).and_then(|c| names.get(&c).cloned())),
             iban: cell(r, m.iban_col).map(|i| crate::accounts::normalize_iban(&i)),
-            purpose: cell(r, m.purpose_col)
-                .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")),
+            purpose,
         });
     }
-    Ok((out, skipped))
+    out.balance = latest(&balances).map(|(date, cents)| (date, cents - held));
+    Ok(out)
 }
 
 pub(crate) fn rows_of(bytes: &[u8], delim: &str) -> AppResult<Vec<Vec<String>>> {
@@ -481,8 +611,9 @@ pub fn csv_import(
     bytes: Vec<u8>,
     mapping: CsvMapping,
 ) -> AppResult<ImportResult> {
-    let (parsed, skipped) = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
-    ingest(conn, &account_id, "csv", file_name, parsed, skipped)
+    let currency = account_currency(conn, &account_id)?;
+    let parsed = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping, &currency)?;
+    ingest(conn, &account_id, "csv", file_name, parsed)
 }
 
 #[derive(Debug, Serialize)]
@@ -499,6 +630,8 @@ pub struct DraftRow {
 pub struct ImportDraft {
     pub rows: Vec<DraftRow>,
     pub skipped: usize,
+    pub other_currency: usize,
+    pub balance: Option<BalanceCheck>,
 }
 
 pub fn csv_draft(
@@ -507,8 +640,30 @@ pub fn csv_draft(
     bytes: Vec<u8>,
     mapping: CsvMapping,
 ) -> AppResult<ImportDraft> {
-    let (parsed, skipped) = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
+    let currency = account_currency(conn, &account_id)?;
+    let Parsed {
+        rows: parsed,
+        skipped,
+        other_currency,
+        balance,
+    } = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping, &currency)?;
     let known = duplicates(conn, &account_id, &parsed)?;
+    let balance = match balance {
+        Some((date, file_cents)) => {
+            let fresh: i64 = parsed
+                .iter()
+                .zip(&known)
+                .filter(|(r, dup)| !**dup && r.date <= date)
+                .map(|(r, _)| r.amount_cents)
+                .sum();
+            Some(BalanceCheck {
+                date: iso(date),
+                file_cents,
+                midas_cents: balance_on(conn, &account_id, date)? + fresh,
+            })
+        }
+        None => None,
+    };
     let drafts: Vec<crate::rules::Draft> = parsed
         .iter()
         .map(|r| crate::rules::Draft {
@@ -532,7 +687,12 @@ pub fn csv_draft(
             duplicate,
         })
         .collect();
-    Ok(ImportDraft { rows, skipped })
+    Ok(ImportDraft {
+        rows,
+        skipped,
+        other_currency,
+        balance,
+    })
 }
 
 #[cfg(test)]
@@ -609,7 +769,7 @@ mod tests {
                 imported: 3,
                 duplicates: 0,
                 skipped: 1,
-                contracts: 0
+                ..Default::default()
             }
         );
         let again = csv_import(&conn, "giro".into(), None, DKB.as_bytes().to_vec(), m).unwrap();
@@ -619,7 +779,7 @@ mod tests {
                 imported: 0,
                 duplicates: 3,
                 skipped: 1,
-                contracts: 0
+                ..Default::default()
             }
         );
         let page = list_transactions(&conn, TransactionFilter::default()).unwrap();
@@ -668,6 +828,102 @@ mod tests {
         assert_eq!(m.amount_col, Some(8));
     }
 
+    const SPARKASSE_CAMT: &str = "\"Auftragskonto\";\"Buchungstag\";\"Valutadatum\";\"Buchungstext\";\"Verwendungszweck\";\"Glaeubiger ID\";\"Mandatsreferenz\";\"Kundenreferenz (End-to-End)\";\"Sammlerreferenz\";\"Lastschrift Ursprungsbetrag\";\"Auslagenersatz Ruecklastschrift\";\"Beguenstigter/Zahlungspflichtiger\";\"Kontonummer/IBAN\";\"BIC (SWIFT-Code)\";\"Betrag\";\"Waehrung\";\"Info\"\n\
+\"DE89370400440532013000\";\"24.11.26\";\"24.11.26\";\"FOLGELASTSCHRIFT\";\"Rechnung 4711\";\"\";\"\";\"\";\"\";\"\";\"\";\"Mobilfunk GmbH\";\"DE02120300000000202051\";\"BYLADEM1001\";\"-12,00\";\"EUR\";\"Umsatz gebucht\"\n\
+\"DE89370400440532013000\";\"25.11.26\";\"25.11.26\";\"KARTENZAHLUNG\";\"Einkauf\";\"\";\"\";\"\";\"\";\"\";\"\";\"Baeckerei\";\"\";\"\";\"-3,10\";\"EUR\";\"Umsatz vorgemerkt\"\n";
+
+    #[test]
+    fn sparkasse_camt_uses_the_real_amount_and_skips_pending() {
+        let m = csv_preview(&open_in_memory(), SPARKASSE_CAMT.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        assert_eq!(m.amount_col, Some(14), "not Lastschrift Ursprungsbetrag");
+        assert_eq!(m.counterparty_col, Some(11));
+        assert_eq!(m.currency_col, Some(15));
+        assert_eq!(m.status_col, Some(16));
+        let rows = read_rows(SPARKASSE_CAMT, b';');
+        let p = parse_with(&rows, &m, "EUR").unwrap();
+        assert_eq!(p.rows.len(), 1);
+        assert_eq!(p.rows[0].amount_cents, -1200);
+        assert_eq!(p.skipped, 1, "the pending card payment comes booked later");
+    }
+
+    const PAYPAL: &str = "\"Datum\",\"Uhrzeit\",\"Zeitzone\",\"Beschreibung\",\"Währung\",\"Brutto\",\"Entgelt\",\"Netto\",\"Guthaben\",\"Transaktionscode\",\"Absender E-Mail-Adresse\",\"Name\",\"Name der Bank\",\"Bankkonto\",\"Versand- und Bearbeitungsgebühr\",\"Umsatzsteuer\",\"Rechnungsnummer\",\"Zugehöriger Transaktionscode\"\n\
+\"01.03.2026\",\"10:00:00\",\"Europe/Berlin\",\"PayPal Express-Zahlung\",\"EUR\",\"-20,00\",\"0,00\",\"-20,00\",\"-20,00\",\"A1\",\"shop@example.com\",\"Beispiel Shop\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"\"\n\
+\"01.03.2026\",\"10:00:00\",\"Europe/Berlin\",\"Bankgutschrift auf PayPal-Konto\",\"EUR\",\"20,00\",\"0,00\",\"20,00\",\"0,00\",\"A2\",\"\",\"\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"A1\"\n\
+\"02.03.2026\",\"11:00:00\",\"Europe/Berlin\",\"Allgemeine Zahlung\",\"EUR\",\"50,00\",\"-1,50\",\"48,50\",\"48,50\",\"B1\",\"friend@example.com\",\"Erika Muster\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"\"\n\
+\"03.03.2026\",\"12:00:00\",\"Europe/Berlin\",\"Einbehaltung für offene Autorisierung\",\"EUR\",\"-9,20\",\"0,00\",\"-9,20\",\"39,30\",\"C1\",\"\",\"\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"\"\n\
+\"04.03.2026\",\"12:00:00\",\"Europe/Berlin\",\"Rückbuchung allgemeiner Einbehaltung\",\"EUR\",\"9,20\",\"0,00\",\"9,20\",\"48,50\",\"C2\",\"\",\"\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"C1\"\n\
+\"05.03.2026\",\"09:00:00\",\"Europe/Berlin\",\"PayPal Express-Zahlung\",\"USD\",\"-10,00\",\"0,00\",\"-10,00\",\"-10,00\",\"D1\",\"us@example.com\",\"US Store Inc.\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"\"\n\
+\"05.03.2026\",\"09:00:00\",\"Europe/Berlin\",\"Allgemeine Währungsumrechnung\",\"EUR\",\"-9,30\",\"0,00\",\"-9,30\",\"39,20\",\"D2\",\"\",\"\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"D1\"\n\
+\"05.03.2026\",\"09:00:00\",\"Europe/Berlin\",\"Allgemeine Währungsumrechnung\",\"USD\",\"10,00\",\"0,00\",\"10,00\",\"0,00\",\"D3\",\"\",\"\",\"\",\"\",\"0,00\",\"0,00\",\"\",\"D1\"\n";
+
+    #[test]
+    fn paypal_books_net_amounts_in_the_account_currency() {
+        let conn = open_in_memory();
+        account(&conn, "paypal");
+        let m = csv_preview(&conn, PAYPAL.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        assert_eq!(m.amount_col, Some(7), "Netto, after fees");
+        assert_eq!((m.currency_col, m.balance_col), (Some(4), Some(8)));
+        assert_eq!((m.code_col, m.related_col), (Some(9), Some(17)));
+        assert_eq!(m.counterparty_col, Some(11));
+        assert_eq!(m.credit_col, None, "Guthaben is the balance, not a credit");
+
+        let draft = csv_draft(
+            &conn,
+            "paypal".into(),
+            PAYPAL.as_bytes().to_vec(),
+            m.clone(),
+        )
+        .unwrap();
+        assert_eq!(draft.other_currency, 2);
+        assert_eq!(draft.skipped, 2, "a hold and its release");
+        let check = draft.balance.clone().unwrap();
+        assert_eq!((check.file_cents, check.midas_cents), (3920, 3920));
+
+        let result =
+            csv_import(&conn, "paypal".into(), None, PAYPAL.as_bytes().to_vec(), m).unwrap();
+        assert_eq!(result.imported, 4);
+        assert_eq!(result.balance, draft.balance);
+        let page = list_transactions(&conn, TransactionFilter::default()).unwrap();
+        let mut names: Vec<(i64, &str)> = page
+            .items
+            .iter()
+            .map(|t| (t.amount_cents, t.counterparty.as_deref().unwrap_or("")))
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                (-2000, "Beispiel Shop"),
+                (-930, "US Store Inc."),
+                (2000, "Beispiel Shop"),
+                (4850, "Erika Muster")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_wrong_opening_balance_shows_up_in_the_check() {
+        let conn = open_in_memory();
+        account(&conn, "paypal");
+        conn.execute(
+            "UPDATE accounts SET opening_balance_cents = 15060 WHERE id = 'paypal'",
+            [],
+        )
+        .unwrap();
+        let m = csv_preview(&conn, PAYPAL.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        let result =
+            csv_import(&conn, "paypal".into(), None, PAYPAL.as_bytes().to_vec(), m).unwrap();
+        let check = result.balance.unwrap();
+        assert_eq!(check.date, "2026-03-05");
+        assert_eq!(check.midas_cents - check.file_cents, 15060);
+    }
+
     #[test]
     fn debit_and_credit_columns() {
         let rows = vec![
@@ -676,10 +932,10 @@ mod tests {
             vec!["02.02.2026".into(), "".into(), "5,00".into(), "B".into()],
         ];
         let (_, m) = guess_mapping(&rows);
-        let (parsed, skipped) = parse_with(&rows, &m).unwrap();
-        assert_eq!(skipped, 0);
+        let p = parse_with(&rows, &m, "EUR").unwrap();
+        assert_eq!(p.skipped, 0);
         assert_eq!(
-            parsed.iter().map(|r| r.amount_cents).collect::<Vec<_>>(),
+            p.rows.iter().map(|r| r.amount_cents).collect::<Vec<_>>(),
             vec![-1000, 500]
         );
     }
@@ -701,9 +957,9 @@ mod regression {
             ],
         ];
         let (_, m) = guess_mapping(&rows);
-        let (parsed, skipped) = parse_with(&rows, &m).unwrap();
-        assert!(parsed.is_empty());
-        assert_eq!(skipped, 1);
+        let p = parse_with(&rows, &m, "EUR").unwrap();
+        assert!(p.rows.is_empty());
+        assert_eq!(p.skipped, 1);
         assert!(csv_preview(&open_in_memory(), vec![b'a'; MAX_BYTES + 1]).is_err());
     }
 }

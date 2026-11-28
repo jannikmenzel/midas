@@ -1,5 +1,5 @@
 use chrono::{Duration, NaiveDate};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, Row};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{msg, AppResult};
@@ -296,28 +296,7 @@ pub fn save_contract(conn: &Connection, input: ContractInput) -> AppResult<Strin
 }
 
 fn link_matching(conn: &Connection, id: &str) -> AppResult<usize> {
-    let found: Option<(Option<String>, i64, Option<String>)> = conn
-        .query_row(
-            "SELECT match_counterparty, amount_cents, category_id FROM contracts WHERE id = ?1",
-            params![id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-    let Some((Some(matcher), amount, category)) = found else {
-        return Ok(0);
-    };
-    let sign = if amount < 0 { "<" } else { ">" };
-    let n = conn.execute(
-        &format!(
-            "UPDATE transactions SET contract_id = ?1,
-                 category_id = CASE WHEN category_locked = 0 AND category_id IS NULL THEN ?3 ELSE category_id END
-             WHERE contract_id IS NULL AND transfer_peer_id IS NULL AND amount_cents {sign} 0 AND instr(lower(counterparty), lower(?2)) > 0
-               AND NOT EXISTS (SELECT 1 FROM contracts o WHERE o.id <> ?1 AND o.match_counterparty IS NOT NULL
-                   AND length(o.match_counterparty) > length(?2) AND instr(lower(transactions.counterparty), lower(o.match_counterparty)) > 0)"
-        ),
-        params![id, matcher, category],
-    )?;
-    Ok(n)
+    crate::rules::link_contract(conn, id)
 }
 
 pub fn link_contract_transactions(conn: &Connection, id: String) -> AppResult<usize> {
@@ -532,6 +511,54 @@ pub mod tests {
         assert_eq!(payments(&conn, &id), 3);
         save_transaction(&conn, tx_input("giro", "2026-12-05", -1399, "NETFLIX.COM")).unwrap();
         assert_eq!(get_contract(&conn, id).price_change_cents, Some(-100));
+    }
+
+    #[test]
+    fn links_only_payments_near_the_contract_amount() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        for (date, cents, name) in [
+            ("2026-10-10", -449, "AMAZON PAYMENTS EUROPE"),
+            ("2026-10-12", -4289, "AMAZON PAYMENTS EUROPE"),
+            ("2026-11-10", -479, "AMAZON PAYMENTS EUROPE"),
+            (
+                "2026-10-26",
+                67500,
+                "MUSTER HaeUSER  Musterstadt gGmbH",
+            ),
+        ] {
+            save_transaction(&conn, tx_input("giro", date, cents, name)).unwrap();
+        }
+        let mut prime = input("Amazon Prime", -449, "monthly", "2026-01-10");
+        prime.match_counterparty = Some("Amazon".into());
+        let prime = save_contract(&conn, prime).unwrap();
+        assert_eq!(
+            payments(&conn, &prime),
+            2,
+            "the purchase of 42.89 is not the subscription"
+        );
+
+        let mut prime_only = input("Prime", -449, "monthly", "2026-01-10");
+        prime_only.match_counterparty = Some("AMZNPrime".into());
+        save_contract(&conn, prime_only).unwrap();
+        let mut sub = tx_input("giro", "2026-12-10", -449, "AMAZON EU S.A R.L.");
+        sub.purpose = Some("D01-0000000 AMZNPrime DE AB12".into());
+        let sub = save_transaction(&conn, sub).unwrap();
+        assert_ne!(
+            sub.contract_id.as_deref(),
+            Some(prime.as_str()),
+            "the purpose names the subscription"
+        );
+        assert!(sub.contract_id.is_some());
+
+        let mut job = input("Freiwilligendienst", 67500, "quarterly", "2026-01-26");
+        job.match_counterparty = Some("Muster Häuser Musterstadt".into());
+        let job = save_contract(&conn, job).unwrap();
+        assert_eq!(
+            payments(&conn, &job),
+            1,
+            "case, umlauts and spaces do not matter"
+        );
     }
 
     #[test]

@@ -611,7 +611,7 @@ pub fn ingest(
         imported,
         duplicates,
         skipped,
-        contracts: 0,
+        ..Default::default()
     })
 }
 
@@ -738,7 +738,7 @@ mod tests {
             imported,
             duplicates,
             skipped: 2,
-            contracts: 0,
+            ..Default::default()
         };
         assert_eq!(import(&conn, SCALABLE).unwrap(), expected(4, 0));
         assert_eq!(import(&conn, SCALABLE).unwrap(), expected(0, 4));

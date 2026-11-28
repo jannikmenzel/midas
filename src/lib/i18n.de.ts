@@ -458,4 +458,7 @@ export const de = {
   "Your new PIN is active": "Deine neue PIN ist aktiv",
   "A forgotten PIN cannot be reset. Keep it somewhere safe.": "Eine vergessene PIN lässt sich nicht zurücksetzen. Bewahre sie sicher auf.",
   "App lock turned off": "App-Sperre ausgeschaltet",
+  "Balance on {date}: {file} in the file, {midas} in Midas. Check the opening balance of the account.": "Kontostand am {date}: {file} laut Datei, {midas} in Midas. Prüfe den Anfangssaldo des Kontos.",
+  "{n} rows in another currency are left out": "{n} Zeilen in einer anderen Währung werden nicht übernommen",
+  "{n} transfers linked": "{n} Umbuchungen verknüpft",
 } satisfies Record<string, string>;

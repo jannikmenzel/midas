@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{msg, AppResult};
 use crate::i18n::tr;
-use crate::util::{clean, new_id, normalize_name, now_ts, required};
+use crate::util::{clean, contains_folded, new_id, normalize_name, now_ts, required};
 
 #[derive(Debug, Serialize)]
 pub struct Rule {
@@ -47,8 +47,16 @@ struct Matcher {
     direction: String,
     min: Option<i64>,
     max: Option<i64>,
+    amount: Option<i64>,
+    or_purpose: bool,
     category: Option<String>,
     contract: Option<String>,
+}
+
+const CONTRACT_TOLERANCE_PERCENT: i64 = 35;
+
+pub fn near_amount(amount: i64, expected: i64) -> bool {
+    (amount - expected).abs() * 100 <= expected.abs() * CONTRACT_TOLERANCE_PERCENT
 }
 
 struct Candidate {
@@ -73,11 +81,11 @@ fn squash(s: &str) -> String {
 impl Matcher {
     fn matches(&self, c: &Candidate) -> bool {
         let contains = |needle: &Option<String>, hay: &str| {
-            needle
-                .as_ref()
-                .is_none_or(|n| hay.to_lowercase().contains(&n.to_lowercase()))
+            needle.as_ref().is_none_or(|n| contains_folded(hay, n))
         };
-        contains(&self.counterparty, &c.counterparty)
+        let named = contains(&self.counterparty, &c.counterparty)
+            || (self.or_purpose && contains(&self.counterparty, &c.purpose));
+        named
             && contains(&self.purpose, &c.purpose)
             && self
                 .iban
@@ -91,6 +99,7 @@ impl Matcher {
             }
             && self.min.is_none_or(|m| c.amount.abs() >= m)
             && self.max.is_none_or(|m| c.amount.abs() <= m)
+            && self.amount.is_none_or(|a| near_amount(c.amount, a))
     }
 }
 
@@ -109,37 +118,63 @@ fn matchers(conn: &Connection) -> AppResult<Vec<Matcher>> {
                 direction: r.get(4)?,
                 min: r.get(5)?,
                 max: r.get(6)?,
+                amount: None,
+                or_purpose: false,
                 category: r.get(7)?,
                 contract: r.get(8)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    for (contract, counterparty, amount, category) in contract_matchers(conn)? {
-        out.push(Matcher {
-            counterparty: Some(counterparty),
-            purpose: None,
-            iban: None,
-            account: None,
-            direction: if amount < 0 {
-                "out".into()
-            } else {
-                "in".into()
-            },
-            min: None,
-            max: None,
-            category,
-            contract: Some(contract),
-        });
-    }
+    out.extend(contract_matchers(conn)?);
     Ok(out)
 }
 
-type ContractMatch = (String, String, i64, Option<String>);
-
-fn contract_matchers(conn: &Connection) -> AppResult<Vec<ContractMatch>> {
-    let mut stmt = conn.prepare("SELECT id, match_counterparty, amount_cents, category_id FROM contracts WHERE match_counterparty IS NOT NULL ORDER BY length(match_counterparty) DESC")?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+fn contract_matchers(conn: &Connection) -> AppResult<Vec<Matcher>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, match_counterparty, amount_cents, category_id FROM contracts
+         WHERE trim(coalesce(match_counterparty, '')) <> '' ORDER BY length(match_counterparty) DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let amount: i64 = r.get(2)?;
+        Ok(Matcher {
+            counterparty: Some(r.get(1)?),
+            purpose: None,
+            iban: None,
+            account: None,
+            direction: if amount < 0 { "out" } else { "in" }.into(),
+            min: None,
+            max: None,
+            amount: Some(amount),
+            or_purpose: true,
+            category: r.get(3)?,
+            contract: Some(r.get(0)?),
+        })
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn link_contract(conn: &Connection, id: &str) -> AppResult<usize> {
+    let contracts = contract_matchers(conn)?;
+    let Some(own) = contracts.iter().find(|m| m.contract.as_deref() == Some(id)) else {
+        return Ok(0);
+    };
+    let mut n = 0;
+    for c in candidates(conn, None)?
+        .into_iter()
+        .filter(|c| c.contract.is_none())
+    {
+        let first = contracts.iter().find(|m| m.matches(&c));
+        if first.and_then(|m| m.contract.as_deref()) != Some(id) {
+            continue;
+        }
+        n += conn.execute(
+            "UPDATE transactions SET contract_id = ?2,
+                 category_id = CASE WHEN category_locked = 0 AND category_id IS NULL THEN ?3 ELSE category_id END
+             WHERE id = ?1",
+            params![c.id, id, own.category],
+        )?;
+    }
+    Ok(n)
 }
 
 fn candidates(conn: &Connection, ids: Option<&[String]>) -> AppResult<Vec<Candidate>> {
@@ -459,6 +494,8 @@ pub fn preview_rule(conn: &Connection, input: RuleInput) -> AppResult<i64> {
         direction: c.direction,
         min: input.min_cents,
         max: input.max_cents,
+        amount: None,
+        or_purpose: false,
         category: None,
         contract: None,
     };

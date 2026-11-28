@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use chrono::{Duration, NaiveDate};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::contracts::{save_contract, ContractInput};
@@ -183,12 +183,35 @@ pub fn contract_suggestions(conn: &Connection) -> AppResult<Vec<Suggestion>> {
     suggestions_at(conn, today())
 }
 
+fn orphan_twin(conn: &Connection, s: &Suggestion) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT c.id FROM contracts c
+             WHERE c.status = 'active' AND c.account_id = ?1 AND c.frequency = ?2 AND c.amount_cents = ?3
+               AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.contract_id = c.id)
+             ORDER BY c.created_at LIMIT 1",
+            params![s.account_id, s.frequency, s.amount_cents],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub fn adopt_at(conn: &Connection, now: NaiveDate) -> AppResult<usize> {
     let mut n = 0;
     for s in suggestions_at(conn, now)?
         .into_iter()
         .filter(|s| s.confident)
     {
+        if let Some(id) = orphan_twin(conn, &s)? {
+            conn.execute(
+                "UPDATE contracts SET match_counterparty = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, s.counterparty, crate::util::now_ts()],
+            )?;
+            crate::contracts::link_contract_transactions(conn, id)?;
+            dismiss_suggestion(conn, s.key)?;
+            n += 1;
+            continue;
+        }
         let name = crate::catalog::lookup(&s.counterparty, "", |_| true)
             .map_or(s.name, |hit| hit.name.to_string());
         save_contract(
@@ -299,6 +322,27 @@ mod tests {
         assert!(suggestions_at(&conn, d("2026-11-24")).unwrap().is_empty());
         crate::contracts::delete_contract(&conn, spotify.id.clone()).unwrap();
         assert_eq!(adopt_at(&conn, d("2026-11-24")).unwrap(), 0);
+    }
+
+    #[test]
+    fn an_orphaned_contract_takes_over_instead_of_a_duplicate() {
+        let conn = open_in_memory();
+        seed(&conn);
+        let mut old = contract("Rundfunkbeitrag", -8900, "quarterly", "2026-12-15");
+        old.account_id = Some("giro".into());
+        old.match_counterparty = Some("Beitragsservice".into());
+        let id = save_contract(&conn, old).unwrap();
+        assert_eq!(adopt_at(&conn, d("2026-11-24")).unwrap(), 2);
+        let contracts = list_contracts(&conn).unwrap();
+        let names: Vec<&str> = contracts.iter().map(|c| c.name.as_str()).collect();
+        assert!(
+            !names.contains(&"HUK-Coburg"),
+            "no second contract: {names:?}"
+        );
+        let kept = contracts.iter().find(|c| c.id == id).unwrap();
+        assert_eq!(kept.name, "Rundfunkbeitrag");
+        assert_eq!(kept.match_counterparty.as_deref(), Some("HUK-Coburg"));
+        assert_eq!(kept.payment_count, 4);
     }
 
     #[test]

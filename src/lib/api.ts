@@ -260,6 +260,11 @@ export type CsvMapping = {
   counterparty_col: number | null;
   iban_col: number | null;
   purpose_col: number | null;
+  currency_col: number | null;
+  balance_col: number | null;
+  status_col: number | null;
+  code_col: number | null;
+  related_col: number | null;
 };
 
 export interface CsvPreview {
@@ -296,9 +301,17 @@ export interface DraftRow {
   duplicate: boolean;
 }
 
+export interface BalanceCheck {
+  date: string;
+  file_cents: number;
+  midas_cents: number;
+}
+
 export interface ImportDraft {
   rows: DraftRow[];
   skipped: number;
+  other_currency: number;
+  balance: BalanceCheck | null;
 }
 
 export interface TradeDraftRow {
@@ -322,6 +335,9 @@ export interface ImportResult {
   duplicates: number;
   skipped: number;
   contracts: number;
+  transfers: number;
+  other_currency: number;
+  balance: BalanceCheck | null;
 }
 
 export type Frequency = "weekly" | "biweekly" | "monthly" | "quarterly" | "half_yearly" | "yearly" | "custom";

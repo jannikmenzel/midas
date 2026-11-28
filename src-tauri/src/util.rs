@@ -53,6 +53,26 @@ pub fn normalize_name(s: &str) -> String {
     out
 }
 
+pub fn fold(s: &str) -> String {
+    let mut plain = String::new();
+    for c in s.to_lowercase().chars() {
+        match c {
+            'ä' => plain.push_str("ae"),
+            'ö' => plain.push_str("oe"),
+            'ü' => plain.push_str("ue"),
+            'ß' => plain.push_str("ss"),
+            c if c.is_alphanumeric() => plain.push(c),
+            _ => plain.push(' '),
+        }
+    }
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn contains_folded(hay: &str, needle: &str) -> bool {
+    let needle = fold(needle);
+    !needle.is_empty() && fold(hay).contains(&needle)
+}
+
 pub fn slugify(name: &str) -> String {
     let mut out = String::new();
     for c in name.to_lowercase().chars() {

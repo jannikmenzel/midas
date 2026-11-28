@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileUp } from "lucide-react";
-import { api, errorMessage, type Account, type Category, type CsvMapping, type TradeMapping } from "../lib/api";
+import { api, errorMessage, type Account, type BalanceCheck, type Category, type CsvMapping, type ImportResult, type TradeMapping } from "../lib/api";
 import { t } from "../lib/i18n";
 import { dataChanged } from "../lib/nav";
 import { useDebounced, useQuery } from "../lib/hooks";
 import { queries } from "../lib/queries";
-import { date } from "../lib/format";
+import { date, money } from "../lib/format";
 import { translated, TRADE_KINDS } from "../lib/labels";
 import { price, quantity } from "../lib/units";
 import { Amount, Badge, Button, CategoryBadge, CategoryDot, cx, Dialog, Field, PickSelect, Segmented, useToast } from "./ui";
@@ -14,8 +14,19 @@ import { useMoment } from "./ActionMoment";
 type Mapping = { header_row: number | null } & Record<string, string | number | null>;
 type Picked = { name: string; bytes: number[] };
 type Item = { date: string; title: string; detail: ReactNode; cents: number; color: string | null; duplicate: boolean };
-type Draft = { items: Item[]; skipped: number };
+type Draft = { items: Item[]; skipped: number; notes?: string[] };
 type View = "list" | "table";
+
+const mismatch = (b: BalanceCheck | null) =>
+  b && b.file_cents !== b.midas_cents
+    ? t("Balance on {date}: {file} in the file, {midas} in Midas. Check the opening balance of the account.", {
+        date: date(b.date),
+        file: money(b.file_cents),
+        midas: money(b.midas_cents),
+      })
+    : null;
+
+const otherCurrency = (n: number) => (n > 0 ? t("{n} rows in another currency are left out", { n }) : null);
 
 const MODES = {
   transactions: {
@@ -36,12 +47,15 @@ const MODES = {
       { key: "purpose_col", label: t("Purpose") },
       { key: "iban_col", label: "IBAN" },
       { key: "value_date_col", label: t("Value date") },
+      { key: "currency_col", label: t("Currency") },
+      { key: "balance_col", label: t("Balance") },
     ],
     preview: api.csvPreview,
     draft: async (account: string, file: Picked, mapping: Mapping, categories: Map<string, Category>): Promise<Draft> => {
       const d = await api.csvDraft(account, file.bytes, mapping as CsvMapping);
       return {
         skipped: d.skipped,
+        notes: [otherCurrency(d.other_currency), mismatch(d.balance)].filter((n): n is string => Boolean(n)),
         items: d.rows.map((r) => {
           const c = r.category_id ? categories.get(r.category_id) : undefined;
           return {
@@ -225,18 +239,25 @@ export function ImportDialog({
     setBusy(true);
     try {
       const source = file;
+      let result: Partial<ImportResult> = {};
       onClose();
       await moment.run(
         { title: setup.running },
-        () => setup.import(account, source, mapping),
+        () => setup.import(account, source, mapping).then((r) => (result = r)),
         (r) => ({
           title: r.imported ? setup.done(r.imported) : t("Nothing new to import"),
-          detail: [t("{duplicates} already there, {skipped} skipped", { duplicates: r.duplicates, skipped: r.skipped }), r.contracts > 0 && t("{n} contracts detected", { n: r.contracts })]
+          detail: [
+            t("{duplicates} already there, {skipped} skipped", { duplicates: r.duplicates, skipped: r.skipped }),
+            r.contracts > 0 && t("{n} contracts detected", { n: r.contracts }),
+            r.transfers > 0 && t("{n} transfers linked", { n: r.transfers }),
+          ]
             .filter(Boolean)
             .join(", "),
         }),
       );
       dataChanged();
+      const warning = mismatch(result.balance ?? null);
+      if (warning) toast.warn(warning);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -283,6 +304,11 @@ export function ImportDialog({
               ) : (
                 <span className="text-warn">{problem}</span>
               )}
+              {draft?.notes?.map((note) => (
+                <span key={note} className="block text-warn">
+                  {note}
+                </span>
+              ))}
             </span>
             <Segmented
               items={[

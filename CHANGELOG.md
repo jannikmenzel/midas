@@ -7,6 +7,19 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - App lock with a 5-digit PIN under Settings / General / App lock, as in Midnight. Unlock with Touch ID on a Mac or with fingerprint or face on Android, where Midas locks again after 30 seconds in the background. The PIN stays on the device and is not synced
+- Transfers between your own accounts are linked on import, so money moved to PayPal or the depot no longer counts as income and expense
+- The import checks the balance column of the file against the account and warns about a difference
+- New import columns for currency and balance
+
+### Fixed
+
+- Rows in another currency are no longer booked as euros
+- PayPal imports use the net amount after fees and leave out holds and their release
+- The Sparkasse CAMT export takes the amount from "Betrag" instead of "Lastschrift Ursprungsbetrag"
+- Pending bookings are left out until they are booked
+- Contracts only take payments near their amount, so an Amazon subscription no longer collects every Amazon purchase
+- Contract names match regardless of case, umlauts and spaces, and also in the purpose
+- Importing again no longer creates a second contract next to an existing one that lost its payments
 
 ## [0.4.0] - 2026-11-27
 

@@ -22,6 +22,7 @@ mod secrets;
 mod settings;
 mod sync;
 mod transactions;
+mod transfers;
 mod updater;
 mod util;
 
