@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Copy, Plus, Wand2 } from "lucide-react";
 import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type McpAccess, type McpSetup, type Rule, type RuleInput } from "../lib/api";
 import { centsToInput, iban, money, parseMoney } from "../lib/format";
-import { useQuery } from "../lib/hooks";
+import { useAsync, useQuery } from "../lib/hooks";
 import { queries, type Query } from "../lib/queries";
 import { LANGUAGES, lang, t } from "../lib/i18n";
 import { ACCOUNT_KINDS, categoryName, categoryOptions, COLORS } from "../lib/labels";
@@ -12,6 +13,8 @@ import { DeleteButton } from "../components/DeleteButton";
 import { RowChevron } from "../components/RowChevron";
 import { UpdateNotes, useUpdate } from "../components/Update";
 import { SyncCard } from "../components/SyncCard";
+import { BIOMETRICS, PIN_CHANGED, PIN_LENGTH, PinInput, PinScreen, usePinCooldown } from "../components/LockScreen";
+import { useBackClose, useEscape } from "../components/overlay";
 import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
 
 type Tab = "general" | "accounts" | "categories" | "rules";
@@ -68,10 +71,142 @@ function General() {
           </Section>
         </div>
       </Card>
+      <AppLockCard />
       <UpdatesCard checkUpdates={settings.check_updates} onCheckUpdates={(v) => update({ check_updates: v })} />
       <SyncCard />
       <McpCard />
     </div>
+  );
+}
+
+type PinMode = "set" | "change" | "off";
+
+function PinFlow({ mode, onClose, onDone }: { mode: PinMode; onClose: () => void; onDone: (enabled: boolean) => void }) {
+  const toast = useToast();
+  const steps = mode === "off" ? (["current"] as const) : mode === "change" ? (["current", "new", "repeat"] as const) : (["new", "repeat"] as const);
+  const [step, setStep] = useState(0);
+  const [values, setValues] = useState({ current: "", new: "", repeat: "" });
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [cooling, checkCooldown] = usePinCooldown();
+  const key = steps[step];
+  useEscape(true, onClose);
+  useBackClose(true, onClose);
+
+  const save = async (current: string | null, pin: string | null) => {
+    try {
+      const on = await api.setPin(current, pin);
+      window.dispatchEvent(new CustomEvent(PIN_CHANGED, { detail: on }));
+      toast.success(!on ? t("App lock turned off") : mode === "set" ? t("Midas is now protected") : t("Your new PIN is active"));
+      onDone(on);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      setValues({ current: "", new: "", repeat: "" });
+      setStep(0);
+      setBusy(false);
+    }
+  };
+
+  const fail = (field: keyof typeof values) => {
+    setValues((v) => ({ ...v, [field]: "" }));
+    setWrong(true);
+    setBusy(false);
+  };
+
+  const submit = async (next: typeof values) => {
+    setBusy(true);
+    if (key === "current") {
+      const ok = await api.unlock(next.current).catch(() => false);
+      if (!ok) {
+        fail("current");
+        return checkCooldown();
+      }
+      if (mode === "off") return save(next.current, null);
+    }
+    if (key === "repeat") {
+      if (next.repeat !== next.new) return fail("repeat");
+      return save(mode === "change" ? next.current : null, next.new);
+    }
+    setStep(step + 1);
+    setBusy(false);
+  };
+
+  const label = key === "current" ? t("Current PIN") : key === "new" ? t("New PIN") : t("Repeat PIN");
+  const title = mode === "off" ? t("Turn off app lock") : mode === "change" ? t("Change PIN") : t("Set PIN");
+
+  return createPortal(
+    <PinScreen title={title} className="anim-pop fixed inset-0 z-50 bg-bg">
+      <PinInput
+        key={key}
+        label={label}
+        value={values[key]}
+        autoFocus
+        invalid={wrong || (key === "current" && cooling)}
+        disabled={key === "current" && cooling}
+        onChange={(value) => {
+          if (busy) return;
+          const next = { ...values, [key]: value };
+          setValues(next);
+          setWrong(false);
+          if (value.length === PIN_LENGTH) submit(next);
+        }}
+      />
+      <Button className="w-full" onClick={onClose}>
+        {t("Cancel")}
+      </Button>
+    </PinScreen>,
+    document.body,
+  );
+}
+
+function AppLockCard() {
+  const toast = useToast();
+  const status = useAsync(() => api.pinEnabled(), []);
+  const [mode, setMode] = useState<PinMode | null>(null);
+  const enabled = status.data ?? false;
+  const bio = useAsync(() => api.biometricsStatus(), [enabled]);
+  const switchBio = async (on: boolean) => {
+    try {
+      const now = await api.setBiometrics(on);
+      bio.setData({ available: true, enabled: now });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <Card title={t("App lock")} actions={enabled && <Badge tone="pos">{t("On")}</Badge>}>
+      <div className="flex flex-col gap-4 p-4">
+        <div className="flex items-start justify-between gap-4 max-sm:flex-col">
+          <span className="flex flex-col">
+            <span className="text-body">{t("Lock with PIN")}</span>
+            <span className="text-xs text-muted">{t("A forgotten PIN cannot be reset. Keep it somewhere safe.")}</span>
+          </span>
+          <div className="flex shrink-0 gap-2">
+            {enabled ? (
+              <>
+                <Button onClick={() => setMode("change")}>{t("Change PIN")}</Button>
+                <Button onClick={() => setMode("off")}>{t("Turn off")}</Button>
+              </>
+            ) : (
+              <Button variant="primary" onClick={() => setMode("set")} disabled={status.loading}>
+                {t("Set PIN")}
+              </Button>
+            )}
+          </div>
+        </div>
+        {enabled && bio.data?.available && <Toggle checked={bio.data.enabled} onChange={switchBio} label={t("Unlock with {method}", { method: BIOMETRICS })} />}
+      </div>
+      {mode && (
+        <PinFlow
+          mode={mode}
+          onClose={() => setMode(null)}
+          onDone={(on) => {
+            setMode(null);
+            status.setData(on);
+          }}
+        />
+      )}
+    </Card>
   );
 }
 

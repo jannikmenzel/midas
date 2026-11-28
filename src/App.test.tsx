@@ -34,6 +34,7 @@ const account = {
 beforeEach(() => {
   Object.assign(data, {
     get_settings: { language: "en", quotes_enabled: false, quotes_refreshed_at: null },
+    pin_enabled: false,
     list_accounts: [],
     net_worth: { total_cents: 0, assets_cents: 0, liabilities_cents: 0, securities_cents: 0, invested_cents: 0, groups: [], accounts: [] },
     net_worth_history: [],
@@ -63,6 +64,18 @@ test("welcomes new users without accounts", async () => {
   renderApp();
   expect(await screen.findByRole("heading", { name: "Overview" })).toBeTruthy();
   expect(await screen.findByText("Welcome to Midas")).toBeTruthy();
+});
+
+test("asks for the PIN before showing anything", async () => {
+  data.pin_enabled = true;
+  data.biometrics_status = { available: false, enabled: false };
+  data.list_accounts = [account];
+  renderApp();
+  expect(await screen.findByRole("heading", { name: "Midas is locked" })).toBeTruthy();
+  expect(screen.queryByText("Net worth")).toBeNull();
+  data.unlock = true;
+  fireEvent.change(screen.getByLabelText("PIN"), { target: { value: "04711" } });
+  expect(await screen.findByText("Net worth")).toBeTruthy();
 });
 
 test("shows accounts and navigates between sections", async () => {

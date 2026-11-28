@@ -29,6 +29,11 @@ export interface McpSetup {
 export type SyncMode = "auto" | "keep_local" | "keep_remote";
 export type SyncOutcome = "up_to_date" | "uploaded" | "downloaded" | "conflict";
 
+export interface Biometrics {
+  available: boolean;
+  enabled: boolean;
+}
+
 export interface SyncInfo {
   url: string;
   user: string;
@@ -624,6 +629,14 @@ export const api = {
   syncSettings: () => invoke<SyncInfo>("sync_settings"),
   saveSyncSettings: (input: SyncInput) => invoke<SyncInfo>("save_sync_settings", { input }),
   syncNow: (mode: SyncMode) => invoke<SyncReport>("sync_now", { mode }),
+
+  pinEnabled: () => invoke<boolean>("pin_enabled"),
+  setPin: (current: string | null, pin: string | null) => invoke<boolean>("set_pin", { current, pin }),
+  unlock: (pin: string) => invoke<boolean>("unlock", { pin }),
+  pinCooldown: () => invoke<number | null>("pin_cooldown"),
+  biometricsStatus: () => invoke<Biometrics>("biometrics_status"),
+  setBiometrics: (enabled: boolean) => invoke<boolean>("set_biometrics", { enabled }),
+  unlockBiometrics: () => invoke<boolean>("unlock_biometrics"),
 
   updateStatus: () => invoke<UpdateStatus>("update_status"),
   checkUpdate: () => invoke<Release | null>("check_update"),

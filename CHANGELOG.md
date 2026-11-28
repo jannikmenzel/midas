@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- App lock with a 5-digit PIN under Settings / General / App lock, as in Midnight. Unlock with Touch ID on a Mac or with fingerprint or face on Android, where Midas locks again after 30 seconds in the background. The PIN stays on the device and is not synced
+
 ## [0.4.0] - 2026-11-27
 
 ### Added

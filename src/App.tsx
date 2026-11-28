@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, type LucideIcon } from "lucide-react";
 import { api, errorMessage, type Settings } from "./lib/api";
 import { AppContext, type Route, type RouteParams, type Theme } from "./lib/nav";
@@ -12,6 +13,7 @@ import { prefetch } from "./lib/hooks";
 import { useAutoSync } from "./lib/sync";
 import { laterQueries, startQueries } from "./lib/queries";
 import { CommandPalette } from "./components/CommandPalette";
+import { LockScreen, PIN_CHANGED } from "./components/LockScreen";
 import { SyncConflict } from "./components/SyncConflict";
 import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
 import Overview from "./pages/Overview";
@@ -81,6 +83,9 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia(DARK_QUERY).matches);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [locked, setLocked] = useState<boolean | null>(null);
+  const pinOn = useRef(false);
+  const [splashGone, setSplashGone] = useState(false);
   const [, setMasked] = usePrivacy();
   const mainRef = useRef<HTMLElement>(null);
   const update = useUpdate();
@@ -103,6 +108,29 @@ export default function App() {
 
   useAutoSync(reloadSettings);
 
+  useEffect(() => {
+    api
+      .pinEnabled()
+      .then((on) => {
+        pinOn.current = on === true;
+        setLocked(on === true);
+      })
+      .catch(() => setLocked(false));
+    const changed = (e: Event) => {
+      pinOn.current = (e as CustomEvent<boolean>).detail;
+    };
+    window.addEventListener(PIN_CHANGED, changed);
+    const lock = listen("app-lock", () => {
+      if (pinOn.current) setLocked(true);
+    });
+    return () => {
+      window.removeEventListener(PIN_CHANGED, changed);
+      lock.then((stop) => stop());
+    };
+  }, []);
+
+  const lockKnown = locked !== null;
+
   const ready = Boolean(settings);
   useEffect(() => {
     if (!ready) return;
@@ -117,15 +145,16 @@ export default function App() {
   }, [ready]);
 
   useEffect(() => {
-    if (!warm && !loadError) return;
+    if ((!warm || !lockKnown) && !loadError) return;
     let live = true;
     dismissSplash().then(() => {
+      setSplashGone(true);
       if (live && warm) laterQueries().reduce((chain, query) => chain.then(() => prefetch([query])), Promise.resolve());
     });
     return () => {
       live = false;
     };
-  }, [warm, loadError]);
+  }, [warm, lockKnown, loadError]);
 
   useEffect(() => {
     const mq = window.matchMedia(DARK_QUERY);
@@ -192,7 +221,8 @@ export default function App() {
       </div>
     );
   }
-  if (!settings || !warm) return null;
+  if (!settings || !warm || locked === null) return null;
+  if (locked) return <LockScreen ready={splashGone} onUnlock={() => setLocked(false)} />;
 
   const page = (() => {
     switch (route) {

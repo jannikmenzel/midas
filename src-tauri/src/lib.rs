@@ -10,6 +10,7 @@ mod detect;
 mod error;
 mod i18n;
 mod import;
+mod lock;
 mod mcp;
 mod mcp_setup;
 mod migrations;
@@ -35,7 +36,9 @@ pub fn run_mcp() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_biometric::init());
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
@@ -69,7 +72,9 @@ pub fn run() {
                     });
                 }
             }
-            #[cfg(not(desktop))]
-            let _ = (app, event);
+            #[cfg(mobile)]
+            if let tauri::RunEvent::WindowEvent { event, .. } = &event {
+                lock::on_window_event(app, event);
+            }
         });
 }
