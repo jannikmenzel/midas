@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Plus, Repeat, X } from "lucide-react";
 import { api, errorMessage, type Contract, type Suggestion } from "../lib/api";
 import { date, money } from "../lib/format";
@@ -9,7 +9,7 @@ import { categoryName, FREQUENCIES, translated } from "../lib/labels";
 import { dataChanged, useApp, useDataChanged } from "../lib/nav";
 import { ContractSheet, type ContractTarget } from "../components/ContractSheet";
 import { RowChevron } from "../components/RowChevron";
-import { Amount, AnimatedMoney, Badge, Card, CategoryDot, Empty, IconButton, Kpi, PageHeader, Placeholder, Skeleton, Tabs, useToast } from "../components/ui";
+import { Amount, AnimatedMoney, Badge, Card, CategoryDot, cx, Empty, IconButton, Kpi, PageHeader, Placeholder, Skeleton, Tabs, useToast } from "../components/ui";
 
 type View = "costs" | "income" | "inactive";
 
@@ -43,8 +43,20 @@ function Note({ c }: { c: Contract }) {
 }
 
 function ContractRow({ c, onOpen }: { c: Contract; onOpen: () => void }) {
+  const tint = c.category_color;
   return (
-    <li className="group relative flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-0 hover:bg-subtle touch:py-3.5">
+    <li
+      style={tint ? ({ "--tint": tint } as CSSProperties) : undefined}
+      className={cx(
+        "group relative flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-0 touch:py-3.5",
+        tint
+          ? "bg-[color-mix(in_srgb,var(--tint)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)] active:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)]"
+          : "hover:bg-subtle active:bg-subtle",
+      )}
+    >
+      <span className="flex size-3.5 shrink-0 items-center justify-center touch:size-5">
+        <CategoryDot color={c.category_color} />
+      </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <button type="button" onClick={onOpen} className="truncate text-left text-body after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-fg/20">

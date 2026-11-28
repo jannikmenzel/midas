@@ -14,6 +14,10 @@ All notable changes to this project are documented in this file. The format is b
 - On phones a scrubber with the month appears while scrolling the transactions and jumps to the month it is dragged to
 - The savings rate in the statistics also shows the average amount saved per month
 
+### Changed
+
+- Contract rows are tinted with their category colour like transactions
+
 ### Fixed
 
 - Rows in another currency are no longer booked as euros
