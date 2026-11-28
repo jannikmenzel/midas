@@ -12,7 +12,7 @@
 
 </div>
 
-Midas keeps track of your accounts, spending, contracts and investments without a cloud account. Everything stays in a SQLite database on your device. It is the personal-finance sibling of [Midnight](https://github.com/jannikmenzel/midnight).
+Midas keeps track of your accounts, spending, contracts and investments without a cloud account. It is the personal-finance sibling of [Midnight](https://github.com/jannikmenzel/midnight).
 
 <img src="docs/screenshots/overview.webp" alt="Midas overview with net worth, income and spending this month, cash flow chart, spending by category and upcoming contract payments" />
 
@@ -23,13 +23,13 @@ Midas keeps track of your accounts, spending, contracts and investments without 
 | Overview | Net worth, income and spending this month compared to last month, spending by category, cash flow, contract payments due in the next 30 days |
 | Statistics | Average income and spending per month, savings rate, how much each month varies, spending and income by category, biggest payees and payers. Over 6 or 12 months, a calendar year or all time, counting full months only |
 | Transactions | All accounts in one list, search and filters by period, account, category and type, transfers between your own accounts, pending bookings, bulk category changes |
-| Import | CSV exports from banks and brokers. Columns, header row, number format and encoding are detected automatically. The preview shows the bookings as they will be saved, with their category, or the raw table with a picker above each column. Entries already in the account are recognised, whatever source they came from |
+| Import | CSV exports from banks, PayPal and brokers with automatic column detection, a preview with categories, duplicate detection and a balance check |
 | Categories | Built-in categories with subcategories, your own categories, rules by recipient, purpose, IBAN, account or amount |
 | Automatic sorting | A built-in list of common merchants and keywords sorts new bookings on import. When you change a category, Midas applies it to all other and future bookings from the same recipient |
 | Contracts | Fixed costs and regular income, minimum terms, notice periods and the last day to cancel, price changes, monthly totals. Recurring payments are detected. Clear cases become contracts on import, the rest show up as suggestions |
 | Wealth | Net worth history, depot with positions, average cost, realised and unrealised gains, dividends and splits, order history, order import from broker exports, manual valuations for property, vehicles, loans and other assets |
 | Prices | Manual prices per security, or price updates from Yahoo Finance on request (off by default) |
-| Other | Sync between devices through a WebDAV folder on your own NAS, MCP server for Claude and other AI assistants, ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
+| Other | App lock with PIN, Touch ID or fingerprint, sync between devices through a WebDAV folder on your own NAS, MCP server for Claude and other AI assistants, ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
 
 ## Screenshots
 
@@ -42,132 +42,53 @@ Midas keeps track of your accounts, spending, contracts and investments without 
 
 All screenshots show fictional demo data.
 
-## Privacy
-
-Midas has no account, no server and no tracking. All data stays on your device. It makes only three kinds of network requests:
-
-- **Updates:** Midas asks GitHub Releases whether a new version exists. This can be turned off in **Settings / General / Updates**.
-- **Prices:** once turned on in **Settings / General / Price service**, Midas sends the ISIN or ticker of your securities to Yahoo Finance and nothing else. It is off by default.
-- **Sync:** once set up in **Settings / General / Sync**, Midas copies its database to a WebDAV folder you choose, for example on your own NAS, and loads it from there. It is off by default.
-
 ## Installation
 
 All downloads are on [Releases](https://github.com/jannikmenzel/midas/releases).
 
-**macOS:** download the `.dmg` for Apple Silicon (`aarch64`) or Intel (`x64`) and drag Midas into **Applications**. The app is not notarized by Apple, so macOS blocks it on first launch. Open **System Settings / Privacy & Security** and click **Open Anyway**, or remove the quarantine flag:
+- **macOS:** open the `.dmg` for Apple Silicon (`aarch64`) or Intel (`x64`) and drag Midas into **Applications**. The app is not notarized, so allow it once under **System Settings / Privacy & Security / Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/Midas.app`.
+- **Windows:** run the `x64-setup.exe` or the `.msi`. The installer is not signed, so click **More info / Run anyway** if SmartScreen warns.
+- **Linux:** make the `.AppImage` executable with `chmod +x`, or install the `.deb` with `sudo apt install ./Midas_*_amd64.deb`.
+- **Android:** open the `android_aarch64.apk` on the phone and allow installs from your browser or file manager once.
 
-```bash
-xattr -dr com.apple.quarantine /Applications/Midas.app
-```
+Midas offers new versions from GitHub Releases by itself. This can be turned off in **Settings / General / Updates**.
 
-**Windows:** run the `x64-setup.exe` or the `.msi`. The installer is not signed, so SmartScreen may warn on first launch. Click **More info / Run anyway**.
+## Privacy and data
 
-**Linux:** use the `.AppImage` (make it executable with `chmod +x`) or install the `.deb` with `sudo apt install ./Midas_*_amd64.deb`.
+Midas has no account, no server and no tracking. Your data lives in `midas.db` in the data folder: `~/Library/Application Support/app.midas/` on macOS, `%APPDATA%\app.midas\` on Windows, `~/.local/share/app.midas/` on Linux and the app's private storage on Android. Back up this folder.
 
-**Android:** download the `android_aarch64.apk` on the phone and open it. Android asks once to allow installs from your browser or file manager.
+Midas only goes online for:
 
-Midas checks GitHub Releases for new versions and offers to install them. On Android it downloads the new APK, which you open to install. The check can be turned off in **Settings / General / Updates**.
+- **Updates:** a check on GitHub Releases.
+- **Prices:** off by default. When turned on, only the ISIN or ticker of your securities is sent to Yahoo Finance.
+- **Sync:** off by default. Midas copies the whole database to a WebDAV folder you choose, for example on your NAS, and asks which version to keep when both sides changed. Use a server user limited to that folder, and a VPN instead of an open port for access from outside.
 
-## Importing CSV files
+Passwords are kept in the secure storage of the system. The optional app lock uses a 5-digit PIN plus Touch ID or fingerprint, applies to each device on its own and cannot be reset when the PIN is forgotten.
 
-Export your transactions from online banking, or the order history from your broker, as CSV. Then use **Import** on the Transactions page for bank statements, or on the Wealth page for orders.
+## Importing
 
-- Midas finds the header row and the columns by their names in German or English, and the ISIN column by its content. Every column can be reassigned in the **Table** view.
-- Bank statements need a date and an amount, or separate debit and credit columns. Orders need a date and an ISIN or security name. Buys, sells, savings plans and dividends are imported, other rows are skipped.
-- A row counts as already there if the account has a booking with the same amount within three days, or an order for the same security, type and quantity. Each existing entry is matched only once, so two identical payments on the same day stay two payments.
-- Unknown securities are created on import. Selling more than the depot holds stops the import, because older orders are probably missing from the file.
+Export your transactions from online banking or the order history from your broker as CSV, then use **Import** on the Transactions or Wealth page. Midas detects the columns, and each one can be reassigned in the **Table** view. Tested with DKB, Sparkasse (CSV and CAMT), PayPal, Scalable Capital, Trade Republic and Portfolio Performance.
 
-Tested with exports in the layout of DKB, Sparkasse, Scalable Capital, Trade Republic and Portfolio Performance. Other formats usually work after assigning the columns once.
-
-## Sync
-
-Midas can keep several devices in step through a WebDAV folder, for example on a NAS at home. Under **Settings / General / Sync**, enter the folder address (such as `http://192.168.1.20:5005/app-sync/midas`), a user and a password. Midas syncs when it starts, goes to the background and closes, and on **Sync now**.
-
-Each sync uploads or downloads the whole database. Midas never merges. If this device and the NAS both have changes, it asks which data to keep. The folder holds `manifest.json` and the last two snapshots `midas-<version>.db`. Midas creates it if it is missing and the server allows that. Use a server user that can only access this folder. For access from outside your home network, use a VPN such as Tailscale or WireGuard instead of opening the port.
-
-The folder address is stored in `sync.json` in the data folder. The user name and password are kept in the secure storage of the system: the Keychain on macOS, the Credential Manager on Windows, the Secret Service on Linux and the Keystore on Android.
-
-## Development
-
-Requirements: Node 20+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system (Xcode Command Line Tools on macOS, MSVC build tools on Windows, WebKitGTK on Linux). Android needs Android Studio with the NDK, and `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME` set. The Rust version is pinned in `rust-toolchain.toml`.
-
-```bash
-npm install
-npm run tauri dev
-npm run tauri android dev
-npm run tauri build
-npm test
-cd src-tauri && cargo test
-```
-
-Releases for macOS, Windows, Linux and Android are built by GitHub Actions when a `v*` tag is pushed (`.github/workflows/release.yml`) and published as a draft release. Installed apps pick up an update once the draft is published. The workflow needs these repository secrets:
-
-| Secret | Content |
-| --- | --- |
-| `TAURI_SIGNING_PRIVATE_KEY` | Private key that signs the desktop updates, created with `npm run tauri signer generate` |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password |
-| `ANDROID_KEYSTORE_BASE64` | The Android keystore, base64 encoded |
-| `ANDROID_KEY_PASSWORD` | Password of the keystore and its key `midas` |
-
-The public updater key is in `plugins.updater` in `src-tauri/tauri.conf.json`. Both keys must stay the same for the lifetime of the app. A new updater key or keystore means installed apps can no longer update.
-
-In development, `MIDAS_FAKE_UPDATE=0.2.0 npm run tauri dev` offers a fake version at startup and on **Check now** instead of asking GitHub.
-
-### Android APK
-
-```bash
-npm run tauri android build -- --apk --target aarch64
-```
-
-The APK lands in `src-tauri/gen/android/app/build/outputs/apk/universal/release/`. `--target aarch64` builds for current phones only and keeps the file small. Leave it out to include all architectures.
-
-Without a key the release APK is unsigned and Android refuses to install it. To sign it locally, create `src-tauri/gen/android/keystore.properties` with the path and password of the release keystore. The file is ignored by Git.
-
-```properties
-storeFile=/Users/you/midas-release.jks
-keyAlias=midas
-password=your-keystore-password
-```
-
-The app needs only the internet permission, for update checks and the optional price update. Android's cloud backup skips Midas data, a direct transfer to a new phone still includes it.
-
-### Database
-
-The database schema lives in `src-tauri/migrations/`. New schema changes go into an additional file named after the version that ships them and are registered in `ALL` in `src-tauri/src/migrations.rs`. New backend commands are registered in `src-tauri/src/commands.rs`. Each entry there becomes both a Tauri command and an MCP tool.
+- Bookings that are already in the account are recognised, whatever source they came from. Pending bookings, rows in another currency and PayPal holds are left out.
+- If the file has a balance column, Midas compares it with the account and warns about a difference.
+- Transfers between your own accounts are linked, and recurring payments are matched to their contracts.
 
 ## MCP server
 
-`midas-mcp` offers the app's features as MCP tools over stdio, for reading and writing. It works directly on the same database and also runs while the app is closed. Updates with missing fields are rejected. Imports and settings can only be changed inside the app. Under **Settings / General / MCP server**, access can be limited to reading. The server exists on desktop only.
-
-The installed app ships with the server, and **Settings / General / MCP server** shows its path on your system. On macOS:
+`midas-mcp` offers the app's features as MCP tools for Claude and other AI assistants. It reads and writes the same database, also while the app is closed, and exists on desktop only. Imports and settings can only be changed inside the app. **Settings / General / MCP server** shows the path of the server and can limit access to reading. On macOS:
 
 ```bash
 claude mcp add midas -- /Applications/Midas.app/Contents/MacOS/midas-mcp
 ```
 
-From source:
-
-```bash
-cd src-tauri && cargo build --release --bin midas-mcp
-claude mcp add midas -- "$PWD/target/release/midas-mcp"
-```
-
-`MIDAS_DATA_DIR` points the server at a different data folder, for example a copy with demo data.
-
-## Data
-
-Data is stored in `~/Library/Application Support/app.midas/` on macOS, `%APPDATA%\app.midas\` on Windows and `~/.local/share/app.midas/` on Linux, in the database `midas.db`. On Android it lives in the app's private storage. Back up this folder to keep your data safe.
-
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and conventions. Notable changes are listed in [CHANGELOG.md](CHANGELOG.md). Please never attach real bank statements or account numbers to issues.
+Contributions are welcome. Setup, checks, releases and the Android build are described in [CONTRIBUTING.md](CONTRIBUTING.md), notable changes in [CHANGELOG.md](CHANGELOG.md). Please never attach real bank statements or account numbers to issues.
 
 ## License
 
 Copyright (c) 2026 Jannik Menzel. Licensed under AGPL-3.0, see `LICENSE`.
 
-Third-party components:
-
 - **Interface fonts:** Hedvig Letters Serif and JetBrains Mono, licensed under the [SIL Open Font License 1.1](https://openfontlicense.org).
-- **Libraries:** All Rust crates and npm packages shipped with the app are listed with their licenses in `THIRD_PARTY_NOTICES.txt`, which is bundled with the app together with `LICENSE`. The file is generated during the release build by `scripts/third_party_notices.sh`.
-- **Prices:** The optional price update uses public Yahoo Finance endpoints. Midas is not affiliated with Yahoo.
+- **Libraries:** all Rust crates and npm packages shipped with the app are listed with their licenses in `THIRD_PARTY_NOTICES.txt`, which is bundled with the app.
+- **Prices:** the optional price update uses public Yahoo Finance endpoints. Midas is not affiliated with Yahoo.
