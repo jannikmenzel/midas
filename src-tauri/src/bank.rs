@@ -77,7 +77,7 @@ fn linked(conn: &Connection, id: &str) -> AppResult<Vec<LinkedAccount>> {
 pub fn list_connections(conn: &Connection) -> AppResult<Vec<BankConnection>> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, name, blz, user_id, last_sync_at, last_error FROM bank_connections
-         WHERE kind IN ('fints', 'enable') ORDER BY name",
+         WHERE kind = 'fints' ORDER BY name",
     )?;
     let rows: Vec<BankConnection> = stmt
         .query_map([], |r| {

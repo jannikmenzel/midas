@@ -357,7 +357,7 @@ export interface TradeDraft {
 
 export interface BankConnection {
   id: string;
-  kind: "fints" | "enable";
+  kind: "fints";
   name: string;
   blz: string | null;
   user_id: string | null;

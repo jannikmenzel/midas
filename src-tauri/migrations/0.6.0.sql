@@ -1,6 +1,6 @@
 CREATE TABLE bank_connections (
   id            TEXT PRIMARY KEY,
-  kind          TEXT NOT NULL CHECK (kind IN ('fints', 'enable')),
+  kind          TEXT NOT NULL CHECK (kind = 'fints'),
   name          TEXT NOT NULL,
   blz           TEXT,
   user_id       TEXT,

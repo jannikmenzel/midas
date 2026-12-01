@@ -1,6 +1,6 @@
 CREATE TABLE connections (
   id            TEXT PRIMARY KEY,
-  kind          TEXT NOT NULL CHECK (kind IN ('fints', 'enable', 'wealthfolio')),
+  kind          TEXT NOT NULL CHECK (kind IN ('fints', 'wealthfolio')),
   name          TEXT NOT NULL,
   blz           TEXT,
   user_id       TEXT,
