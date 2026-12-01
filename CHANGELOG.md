@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
 ### Added
 
 - Prices update on every start after the first sync, as long as the price service is on
