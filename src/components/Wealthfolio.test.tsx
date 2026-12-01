@@ -60,7 +60,9 @@ describe("Wealthfolio", () => {
     mock.wealthfolioInfo.mockResolvedValue(empty);
     mock.saveWealthfolio.mockResolvedValue(connected);
     card();
-    fireEvent.change(await screen.findByPlaceholderText("https://wealthfolio.example.com"), { target: { value: "https://wf.example.com/" } });
+    const address = await screen.findByPlaceholderText("https://wealthfolio.example.com");
+    await act(async () => {});
+    fireEvent.change(address, { target: { value: "https://wf.example.com/" } });
     fireEvent.change(screen.getByPlaceholderText("Needs accounts:read, activities:read and holdings:read"), { target: { value: "wfp_test" } });
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(mock.saveWealthfolio).toHaveBeenCalledWith("https://wf.example.com/", "wfp_test"));
