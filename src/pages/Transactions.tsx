@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeftRight, Clock, Diff, Plus, Shapes, Upload, Wallet, X } from "lucide-react";
-import { api, errorMessage, type Transaction, type TransactionFilter, type TransactionKind, type TransactionPage } from "../lib/api";
+import { ArrowLeftRight, CheckCheck, Clock, Diff, Link2, ListChecks, Plus, RotateCcw, Shapes, Upload, Wallet, X } from "lucide-react";
+import { api, canResetTransaction, errorMessage, type Contract, type Transaction, type TransactionFilter, type TransactionKind, type TransactionPage } from "../lib/api";
 import { date, money, PERIODS, periodRange, type PeriodKey } from "../lib/format";
 import { useAsync, useDebounced, useQuery } from "../lib/hooks";
 import { queries } from "../lib/queries";
@@ -8,12 +8,13 @@ import { locale, t } from "../lib/i18n";
 import { categoryOptions, translated } from "../lib/labels";
 import { dataChanged, useApp, useDataChanged } from "../lib/nav";
 import { useCompact } from "../lib/platform";
-import { useBackClose } from "../components/overlay";
+import { useBackClose, useEscape } from "../components/overlay";
 import { TransactionSheet, type TransactionTarget } from "../components/TransactionSheet";
 import { ImportDialog } from "../components/ImportDialog";
 import { DeleteButton } from "../components/DeleteButton";
 import { DateScrubber, monthsBetween } from "../components/DateScrubber";
 import { parseDateQuery } from "../lib/datequery";
+import { ReviewDeck } from "../components/ReviewDeck";
 import {
   Amount,
   Badge,
@@ -102,7 +103,7 @@ function Row({
   onOpen: () => void;
 }) {
   const transfer = Boolean(tx.transfer_peer_id);
-  const title = tx.counterparty ?? tx.purpose ?? (transfer ? t("Transfer") : "–");
+  const title = tx.name ?? tx.counterparty ?? tx.purpose ?? (transfer ? t("Transfer") : "–");
   const tint = !transfer && tx.category_color ? tx.category_color : null;
   const press = useLongPress(onToggle);
   const picking = compact && selecting;
@@ -146,6 +147,7 @@ function Row({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate text-body">{title}</span>
+            {tx.refund_peer_id && <RotateCcw className="size-3 shrink-0 text-muted" aria-label={t("Linked refund")} />}
             {tx.status === "pending" && <Clock className="size-3 shrink-0 text-warn" aria-label={t("Pending")} />}
           </span>
           <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted">
@@ -169,33 +171,92 @@ function Row({
   );
 }
 
-function BulkBar({ ids, categories, onDone }: { ids: string[]; categories: ReturnType<typeof categoryOptions>; onDone: () => void }) {
+function BulkBar({ ids, allIds, categories, contracts, resettableIds, onSelectAll, onDone }: { ids: string[]; allIds: string[]; categories: ReturnType<typeof categoryOptions>; contracts: Contract[]; resettableIds: Set<string>; onSelectAll: () => void; onDone: () => void }) {
   const toast = useToast();
-  const run = async (p: Promise<unknown>) => {
+  const run = async (p: Promise<number>, done: (n: number) => string) => {
     try {
-      await p;
+      const n = await p;
       dataChanged();
-      onDone();
+      toast.success(done(n));
+      return true;
     } catch (e) {
       toast.error(errorMessage(e));
+      return false;
     }
+  };
+  const resetIds = ids.filter((id) => resettableIds.has(id));
+  const reset = () => run(api.resetTransactions(resetIds), (n) => (n === 1 ? t("1 transaction reset") : t("{n} transactions reset", { n })));
+  const remove = async () => {
+    if (await run(api.deleteTransactions(ids), (n) => (n === 1 ? t("1 transaction deleted") : t("{n} transactions deleted", { n })))) onDone();
+  };
+  const setCategory = (v: string) => {
+    const id = v === NONE ? null : v;
+    run(api.bulkEdit({ ids, set_category: true, category_id: id }), (n) =>
+      id
+        ? n === 1
+          ? t("Category set for 1 transaction")
+          : t("Category set for {n} transactions", { n })
+        : n === 1
+          ? t("Category removed from 1 transaction")
+          : t("Category removed from {n} transactions", { n }),
+    );
+  };
+  const setContract = (v: string) => {
+    const id = v === NONE ? null : v;
+    run(api.bulkEdit({ ids, set_contract: true, contract_id: id }), (n) =>
+      id
+        ? n === 1
+          ? t("Contract assigned to 1 transaction")
+          : t("Contract assigned to {n} transactions", { n })
+        : n === 1
+          ? t("Contract removed from 1 transaction")
+          : t("Contract removed from {n} transactions", { n }),
+    );
   };
   return (
     <div className="floating anim-pop fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 md:inset-x-4 md:bottom-6 md:left-[248px] touch:rounded-2xl touch:p-3">
       <IconButton label={t("Clear selection")} onClick={onDone}>
         <X className="size-4 touch:size-5" />
       </IconButton>
+      <IconButton label={t("Select all")} onClick={onSelectAll} disabled={allIds.every((id) => ids.includes(id))}>
+        <CheckCheck className="size-4 touch:size-5" />
+      </IconButton>
       <span className="mr-auto text-body font-medium">{t("{n} selected", { n: ids.length })}</span>
       <PickSelect
         value=""
-        placeholder={t("Set category…")}
+        aria-label={t("Set category")}
+        icon={<Shapes className="size-4" />}
         options={categories.map((o) => (o.value ? o : { ...o, value: NONE }))}
-        onChange={(v) => run(api.bulkEdit({ ids, set_category: true, category_id: v === NONE ? null : v }))}
-        className="w-56 max-md:order-last max-md:w-full"
+        onChange={setCategory}
       />
-      <DeleteButton onConfirm={() => run(api.deleteTransactions(ids))} />
+      <PickSelect
+        value=""
+        aria-label={t("Assign contract")}
+        icon={<Link2 className="size-4" />}
+        options={[{ value: NONE, label: t("None") }, ...contracts.map((c) => ({ value: c.id, label: c.name, description: c.match_counterparty }))]}
+        onChange={setContract}
+      />
+      {resetIds.length > 0 && (
+        <Button size="sm" collapse icon={<RotateCcw className="size-3.5" />} onClick={reset}>
+          {t("Reset to import state")}
+        </Button>
+      )}
+      <DeleteButton size="sm" collapse onConfirm={remove} />
     </div>
   );
+}
+
+export function dayGroups(items: Transaction[]) {
+  const out: { day: string; items: Transaction[]; sum: number }[] = [];
+  for (const tx of items) {
+    const cents = tx.transfer_peer_id || tx.category_kind === "transfer" ? 0 : tx.amount_cents;
+    const last = out[out.length - 1];
+    if (last && last.day === tx.date) {
+      last.items.push(tx);
+      last.sum += cents;
+    } else out.push({ day: tx.date, items: [tx], sum: cents });
+  }
+  return out;
 }
 
 export default function Transactions() {
@@ -238,10 +299,19 @@ export default function Transactions() {
   const page = useAsync(() => loadUpTo(filter), [JSON.stringify(filter)], `transactions:${JSON.stringify(filter)}`);
   const accounts = useQuery(queries.accounts());
   const categories = useQuery(queries.categories());
+  const contracts = useQuery(queries.contracts());
+
+  const [reviewing, setReviewing] = useState(params.review === "1");
+  const toReview = useAsync(() => api.reviewCount(), [], "review-count");
+  const reviewCount = toReview.data ?? 0;
+  useEffect(() => {
+    if (params.review === "1") setReviewing(true);
+  }, [params.review]);
 
   useDataChanged(() => {
     page.reload();
     accounts.reload();
+    toReview.reload();
   });
 
   const items = page.data?.items ?? [];
@@ -252,19 +322,10 @@ export default function Transactions() {
       .then(setSheet)
       .catch((e) => toast.error(errorMessage(e)));
   }, [params.open]);
-  const groups = useMemo(() => {
-    const out: { day: string; items: Transaction[]; sum: number }[] = [];
-    for (const tx of items) {
-      const last = out[out.length - 1];
-      if (last && last.day === tx.date) {
-        last.items.push(tx);
-        last.sum += tx.amount_cents;
-      } else out.push({ day: tx.date, items: [tx], sum: tx.amount_cents });
-    }
-    return out;
-  }, [items]);
+  const groups = useMemo(() => dayGroups(items), [items]);
 
   useBackClose(compact && selected.size > 0, () => setSelected(new Set()));
+  useEscape(selected.size > 0, () => setSelected(new Set()));
 
   const toggle = (id: string) =>
     setSelected((s) => {
@@ -276,6 +337,7 @@ export default function Transactions() {
 
   const accountList = accounts.data ?? [];
   const categoryList = categories.data ?? [];
+  const contractList = contracts.data ?? [];
   const extra = categoryIds.length + accountIds.length;
   const hasAny = accountList.some((a) => a.transaction_count > 0);
   const active = Boolean(debounced || period !== "all" || kinds.length || extra || params.contract);
@@ -357,9 +419,22 @@ export default function Transactions() {
         title={t("Transactions")}
         subtitle={t("Everything that comes in and goes out, sorted by category.")}
         actions={
-          <Button icon={<Upload className="size-3.5" />} onClick={() => setImporting(true)} disabled={!accountList.length} className="max-md:hidden">
-            {t("Import")}
-          </Button>
+          <>
+            {reviewCount > 0 && (
+              <Button
+                aria-label={t("To review ({n})", { n: reviewCount })}
+                title={t("To review ({n})", { n: reviewCount })}
+                icon={<ListChecks className="size-4" />}
+                className="max-md:hidden"
+                onClick={() => setReviewing(true)}
+              >
+                <span className="tabular border-l border-line pl-1.5 font-medium">{reviewCount}</span>
+              </Button>
+            )}
+            <Button icon={<Upload className="size-3.5" />} onClick={() => setImporting(true)} disabled={!accountList.length} className="max-md:hidden">
+              {t("Import")}
+            </Button>
+          </>
         }
         primary={{
           label: t("New transaction"),
@@ -435,7 +510,11 @@ export default function Transactions() {
       {selected.size > 0 && (
         <BulkBar
           ids={[...selected]}
+          allIds={items.map((tx) => tx.id)}
           categories={categoryOptions(categoryList, undefined, t("Uncategorized"))}
+          contracts={contractList}
+          resettableIds={new Set(items.filter(canResetTransaction).map((tx) => tx.id))}
+          onSelectAll={() => setSelected(new Set(items.map((tx) => tx.id)))}
           onDone={() => setSelected(new Set())}
         />
       )}
@@ -457,7 +536,10 @@ export default function Transactions() {
           <div>
             {d && (
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-3 py-2.5 text-xs text-muted md:px-4">
-                <span>{t("{n} transactions", { n: d.total_count })}</span>
+                <span>
+                  {t("{n} transactions", { n: d.total_count })}
+                  {d.excluded_count > 0 && <span className="ml-1">{t("({n} transfers)", { n: d.excluded_count })}</span>}
+                </span>
                 <span className="tabular flex gap-3">
                   <span className="text-pos">{money(d.income_cents, "EUR", { sign: true })}</span>
                   <span>{money(-d.expense_cents)}</span>
@@ -496,10 +578,21 @@ export default function Transactions() {
         )}
       </Card>
 
+      {reviewCount > 0 && selected.size === 0 && (
+        <Button
+          variant="primary"
+          icon={<ListChecks className="size-3.5 touch:size-5" />}
+          className="fixed right-4 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 shadow-[var(--raised-shadow)] md:hidden"
+          onClick={() => setReviewing(true)}
+        >
+          {t("To review ({n})", { n: reviewCount })}
+        </Button>
+      )}
       {selected.size > 0 && <div aria-hidden className="h-16 max-md:h-24" />}
 
       <TransactionSheet target={sheet} accounts={accountList} categories={categoryList} onClose={() => setSheet(null)} />
       <ImportDialog open={importing} onClose={() => setImporting(false)} accounts={accountList} />
+      <ReviewDeck open={reviewing} onClose={() => setReviewing(false)} categories={categoryList} />
     </div>
   );
 }
