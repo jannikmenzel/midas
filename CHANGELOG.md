@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
 ### Added
 
 - App lock with a 5-digit PIN and biometrics where available (Touch ID on macOS, fingerprint or face on Android)
