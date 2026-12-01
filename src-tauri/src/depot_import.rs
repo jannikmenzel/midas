@@ -687,6 +687,241 @@ pub fn trade_csv_draft(
     Ok(TradeDraft { rows, skipped })
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct SecurityRef {
+    pub name: String,
+    pub isin: Option<String>,
+    pub symbol: Option<String>,
+    pub kind: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SyncedTrade {
+    pub external_id: String,
+    pub security: SecurityRef,
+    pub date: NaiveDate,
+    pub kind: &'static str,
+    pub quantity: i64,
+    pub price_micros: i64,
+    pub amount_cents: i64,
+    pub fees_cents: i64,
+    pub taxes_cents: i64,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct MirrorResult {
+    pub added: usize,
+    pub updated: usize,
+    pub removed: usize,
+}
+
+fn security_for(
+    conn: &Connection,
+    cache: &mut HashMap<String, String>,
+    security: &SecurityRef,
+    crypto: bool,
+) -> AppResult<String> {
+    let key = security
+        .isin
+        .clone()
+        .unwrap_or_else(|| format!("name:{}", security.name.to_lowercase()));
+    if let Some(id) = cache.get(&key) {
+        return Ok(id.clone());
+    }
+    let found: Option<(String, Option<String>)> = match &security.isin {
+        Some(isin) => conn
+            .query_row(
+                "SELECT id, symbol FROM securities WHERE isin = ?1",
+                params![isin],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?,
+        None => conn
+            .query_row(
+                "SELECT id, symbol FROM securities WHERE name = ?1 COLLATE NOCASE ORDER BY created_at LIMIT 1",
+                params![security.name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?,
+    };
+    let id = match found {
+        Some((id, symbol)) => {
+            if symbol.is_none() && security.symbol.is_some() {
+                conn.execute(
+                    "UPDATE securities SET symbol = ?2 WHERE id = ?1",
+                    params![id, security.symbol],
+                )?;
+            }
+            id
+        }
+        None => save_security(
+            conn,
+            SecurityInput {
+                id: None,
+                name: security.name.clone(),
+                isin: security.isin.clone(),
+                symbol: security.symbol.clone(),
+                kind: if crypto { "crypto" } else { security.kind }.into(),
+                currency: None,
+            },
+        )?,
+    };
+    cache.insert(key, id.clone());
+    Ok(id)
+}
+
+struct Stored {
+    id: String,
+    security_id: String,
+    date: String,
+    kind: String,
+    quantity: i64,
+    price_micros: i64,
+    amount_cents: i64,
+    fees_cents: i64,
+    taxes_cents: i64,
+}
+
+fn stored(
+    conn: &Connection,
+    account_id: &str,
+    source: &str,
+    mirrored: bool,
+) -> AppResult<Vec<(Option<String>, Stored)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, external_id, security_id, date, kind, quantity, price_micros, amount_cents, fees_cents, taxes_cents
+         FROM trades WHERE account_id = ?1 AND (source = ?2) = ?3",
+    )?;
+    let rows = stmt
+        .query_map(params![account_id, source, mirrored], |r| {
+            Ok((
+                r.get(1)?,
+                Stored {
+                    id: r.get(0)?,
+                    security_id: r.get(2)?,
+                    date: r.get(3)?,
+                    kind: r.get(4)?,
+                    quantity: r.get(5)?,
+                    price_micros: r.get(6)?,
+                    amount_cents: r.get(7)?,
+                    fees_cents: r.get(8)?,
+                    taxes_cents: r.get(9)?,
+                },
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
+}
+
+fn unchanged(e: &Stored, t: &SyncedTrade, security: &str) -> bool {
+    e.security_id == security
+        && e.date == iso(t.date)
+        && e.kind == t.kind
+        && e.quantity == t.quantity
+        && e.price_micros == t.price_micros
+        && e.amount_cents == t.amount_cents
+        && e.fees_cents == t.fees_cents
+        && e.taxes_cents == t.taxes_cents
+}
+
+fn same_order(e: &Stored, t: &SyncedTrade, security: &str) -> bool {
+    let near = NaiveDate::parse_from_str(&e.date, "%Y-%m-%d")
+        .map(|d| (d - t.date).num_days().abs() <= 3)
+        .unwrap_or(false);
+    e.security_id == security
+        && e.kind == t.kind
+        && near
+        && if t.kind == "dividend" {
+            close(e.amount_cents, t.amount_cents)
+        } else {
+            close(e.quantity, t.quantity)
+        }
+}
+
+fn overwrite(
+    conn: &Connection,
+    id: &str,
+    t: &SyncedTrade,
+    security: &str,
+    source: &str,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE trades SET security_id = ?2, date = ?3, kind = ?4, quantity = ?5, price_micros = ?6, amount_cents = ?7,
+             fees_cents = ?8, taxes_cents = ?9, source = ?10, external_id = ?11
+         WHERE id = ?1",
+        params![id, security, iso(t.date), t.kind, t.quantity, t.price_micros, t.amount_cents, t.fees_cents,
+            t.taxes_cents, source, t.external_id],
+    )?;
+    Ok(())
+}
+
+pub fn mirror(
+    conn: &Connection,
+    account_id: &str,
+    source: &str,
+    trades: &[SyncedTrade],
+    keep: &HashSet<String>,
+) -> AppResult<MirrorResult> {
+    let kind: String = conn
+        .query_row(
+            "SELECT kind FROM accounts WHERE id = ?1",
+            params![account_id],
+            |r| r.get(0),
+        )
+        .map_err(|_| msg(tr!("Account not found", "Konto nicht gefunden")))?;
+    let tx = conn.unchecked_transaction()?;
+    let mut result = MirrorResult::default();
+    let mut cache = HashMap::new();
+    let mut mirrored: HashMap<String, Stored> = stored(&tx, account_id, source, true)?
+        .into_iter()
+        .filter_map(|(external, e)| Some((external?, e)))
+        .collect();
+    let mut others: Vec<Stored> = stored(&tx, account_id, source, false)?
+        .into_iter()
+        .map(|(_, e)| e)
+        .collect();
+    let now = now_ts();
+    for t in trades {
+        let security = security_for(&tx, &mut cache, &t.security, kind == "crypto")?;
+        if let Some(e) = mirrored.remove(&t.external_id) {
+            if !unchanged(&e, t, &security) {
+                overwrite(&tx, &e.id, t, &security, source)?;
+                result.updated += 1;
+            }
+        } else if let Some(i) = others.iter().position(|e| same_order(e, t, &security)) {
+            let e = others.remove(i);
+            overwrite(&tx, &e.id, t, &security, source)?;
+            result.updated += 1;
+        } else {
+            tx.execute(
+                "INSERT INTO trades (id, account_id, security_id, date, kind, quantity, price_micros, amount_cents, fees_cents,
+                     taxes_cents, source, external_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                params![new_id(), account_id, security, iso(t.date), t.kind, t.quantity, t.price_micros, t.amount_cents,
+                    t.fees_cents, t.taxes_cents, source, t.external_id, now],
+            )?;
+            result.added += 1;
+        }
+    }
+    for (external, e) in &mirrored {
+        if keep.contains(external) {
+            continue;
+        }
+        tx.execute("DELETE FROM trades WHERE id = ?1", params![e.id])?;
+        result.removed += 1;
+    }
+    let changed = result.added + result.updated + result.removed;
+    if changed > 0 {
+        tx.execute(
+            "INSERT INTO imports (id, account_id, source, file_name, imported, duplicates, created_at)
+             VALUES (?1, ?2, ?3, NULL, ?4, 0, ?5)",
+            params![new_id(), account_id, source, changed, now],
+        )?;
+    }
+    tx.commit()?;
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -885,5 +1120,135 @@ mod tests {
         let (rows, _) = parse_with(&read_rows(csv, b','), &m).unwrap();
         assert_eq!(rows[0].quantity, 12_500_000);
         assert_eq!(rows[0].price_micros, 1_234_500_000);
+    }
+
+    fn synced(id: &str, date: &str, quantity: i64) -> SyncedTrade {
+        SyncedTrade {
+            external_id: id.into(),
+            security: SecurityRef {
+                name: "Beispiel AG".into(),
+                isin: Some("DE0000000009".into()),
+                symbol: Some("BSP.DE".into()),
+                kind: "stock",
+            },
+            date: NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap(),
+            kind: "buy",
+            quantity,
+            price_micros: 100_000_000,
+            amount_cents: 0,
+            fees_cents: 100,
+            taxes_cents: 0,
+        }
+    }
+
+    fn mirrored_trades(conn: &Connection) -> Vec<(String, i64, Option<String>)> {
+        let mut stmt = conn
+            .prepare("SELECT source, quantity, external_id FROM trades ORDER BY date")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_mirror_adds_updates_and_removes() {
+        let conn = open_in_memory();
+        depot(&conn);
+        let none = HashSet::new();
+        let first = [
+            synced("a", "2026-11-11", QTY as i64 * 2),
+            synced("b", "2026-11-12", QTY as i64),
+        ];
+        let done = mirror(&conn, "depot", "remote", &first, &none).unwrap();
+        assert_eq!((done.added, done.updated, done.removed), (2, 0, 0));
+        assert_eq!(
+            mirror(&conn, "depot", "remote", &first, &none).unwrap(),
+            MirrorResult::default()
+        );
+        let changed = mirror(
+            &conn,
+            "depot",
+            "remote",
+            &[synced("a", "2026-11-11", QTY as i64 * 3)],
+            &none,
+        )
+        .unwrap();
+        assert_eq!((changed.added, changed.updated, changed.removed), (0, 1, 1));
+        assert_eq!(
+            mirrored_trades(&conn),
+            vec![("remote".into(), QTY as i64 * 3, Some("a".into()))]
+        );
+        let logged: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM imports WHERE source = 'remote'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, 2);
+    }
+
+    #[test]
+    fn orders_whose_security_is_unknown_stay() {
+        let conn = open_in_memory();
+        depot(&conn);
+        mirror(
+            &conn,
+            "depot",
+            "remote",
+            &[synced("a", "2026-11-11", QTY as i64)],
+            &HashSet::new(),
+        )
+        .unwrap();
+        let keep = HashSet::from(["a".to_string()]);
+        let done = mirror(&conn, "depot", "remote", &[], &keep).unwrap();
+        assert_eq!(done.removed, 0);
+        assert_eq!(mirrored_trades(&conn).len(), 1);
+    }
+
+    #[test]
+    fn orders_from_a_csv_are_taken_over_instead_of_doubled() {
+        let conn = open_in_memory();
+        depot(&conn);
+        let security = save_security(
+            &conn,
+            SecurityInput {
+                id: None,
+                name: "Beispiel AG".into(),
+                isin: Some("DE0000000009".into()),
+                symbol: None,
+                kind: "stock".into(),
+                currency: None,
+            },
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO trades (id, account_id, security_id, date, kind, quantity, price_micros, source, created_at)
+             VALUES ('csv-1', 'depot', ?1, '2026-11-12', 'buy', 200000000, 100000000, 'csv', '')",
+            params![security],
+        )
+        .unwrap();
+        let done = mirror(
+            &conn,
+            "depot",
+            "remote",
+            &[synced("a", "2026-11-11", 200_000_000)],
+            &HashSet::new(),
+        )
+        .unwrap();
+        assert_eq!((done.added, done.updated), (0, 1));
+        assert_eq!(
+            mirrored_trades(&conn),
+            vec![("remote".into(), 200_000_000, Some("a".into()))]
+        );
+        let symbol: Option<String> = conn
+            .query_row(
+                "SELECT symbol FROM securities WHERE id = ?1",
+                params![security],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(symbol.as_deref(), Some("BSP.DE"));
     }
 }

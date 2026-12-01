@@ -11,7 +11,8 @@ All notable changes to this project are documented in this file. The format is b
 - On phones, pulling down on the overview or the sync button fetches all connected banks
 - Saved bank logins show up when the login field is focused and can be removed, also after a failed first fetch
 - The import log can be cleared. Imported bookings stay
-- Bank sync only shows up in the import log when something new came in, and it recognises bookings from other sources such as a CSV import by amount and date
+- Bank sync and Wealthfolio only show up in the import log when something new came in, and they recognise bookings from other sources such as a CSV import by amount and date
+- Accounts can come automatically from Wealthfolio with a read-only API key. The Wealthfolio card in the settings lists your Wealthfolio accounts and assigns each one to a Midas account or creates a new one. Depots get their orders, cash accounts their bookings, on the first start of the day and on request
 
 ### Changed
 

@@ -31,6 +31,7 @@ mod transactions;
 mod transfers;
 mod updater;
 mod util;
+mod wealthfolio;
 
 use tauri::Manager;
 

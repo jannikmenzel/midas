@@ -366,6 +366,27 @@ export interface BankConnection {
   accounts: { id: string; name: string }[];
 }
 
+export interface WealthfolioInfo {
+  url: string;
+  has_key: boolean;
+  synced_at: string | null;
+  error: string | null;
+  links: Record<string, string>;
+  blocked: string[];
+}
+
+export interface WealthfolioAccount {
+  id: string;
+  name: string;
+  kind: string;
+  currency: string;
+  group: string | null;
+}
+
+export interface WealthfolioSync {
+  accounts: { account_id: string; account_name: string; added: number; updated: number; removed: number; skipped: number; balance: BalanceCheck | null }[];
+}
+
 export interface BankHit {
   blz: string;
   name: string;
@@ -779,6 +800,11 @@ export const api = {
   bankSyncTan: (run: string, tan: string) => invoke<SyncStep>("bank_sync_tan", { run, tan }),
   bankSyncPoll: (run: string) => invoke<SyncStep>("bank_sync_poll", { run }),
   bankSyncCancel: (run: string) => invoke<void>("bank_sync_cancel", { run }),
+  wealthfolioInfo: () => invoke<WealthfolioInfo>("wealthfolio_info"),
+  saveWealthfolio: (url: string, key: string | null) => invoke<WealthfolioInfo>("save_wealthfolio", { url, key }),
+  wealthfolioAccounts: () => invoke<WealthfolioAccount[]>("wealthfolio_accounts"),
+  linkWealthfolio: (wealthfolioId: string, accountId: string | null) => invoke<WealthfolioInfo>("link_wealthfolio", { wealthfolioId, accountId }),
+  wealthfolioSync: () => invoke<WealthfolioSync>("wealthfolio_sync"),
 
   syncSettings: () => invoke<SyncInfo>("sync_settings"),
   saveSyncSettings: (input: SyncInput) => invoke<SyncInfo>("save_sync_settings", { input }),

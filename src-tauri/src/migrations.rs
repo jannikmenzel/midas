@@ -1,4 +1,4 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::AppResult;
 
@@ -11,6 +11,41 @@ fn migrate_0_5_0(conn: &Connection) -> AppResult<()> {
     crate::refunds::link_all(conn)?;
     crate::rules::learned_to_rules(conn)?;
     crate::names::reclean(conn)
+}
+
+fn migrate_connections(conn: &Connection) -> AppResult<()> {
+    let setting = |key: &str| -> AppResult<Option<String>> {
+        Ok(conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    };
+    if let Some(url) = setting("wealthfolio.url")?.filter(|u| !u.is_empty()) {
+        let id = crate::util::new_id();
+        conn.execute(
+            "INSERT INTO bank_connections (id, kind, name, url, last_sync_at, last_error, created_at)
+             VALUES (?1, 'wealthfolio', 'Wealthfolio', ?2, ?3, ?4, ?5)",
+            rusqlite::params![
+                id,
+                url,
+                setting("wealthfolio.synced_at")?,
+                setting("wealthfolio.error")?,
+                crate::util::now_ts()
+            ],
+        )?;
+        let links: std::collections::BTreeMap<String, String> = setting("wealthfolio.links")?
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
+        for (account_id, remote) in links {
+            conn.execute(
+                "UPDATE accounts SET connection_id = ?2, connection_ref = ?3 WHERE id = ?1 AND connection_id IS NULL",
+                rusqlite::params![account_id, id, remote],
+            )?;
+        }
+    }
+    conn.execute("DELETE FROM settings WHERE key LIKE 'wealthfolio.%'", [])?;
+    Ok(())
 }
 
 pub const ALL: &[Migration] = &[
@@ -26,4 +61,70 @@ pub const ALL: &[Migration] = &[
         sql: include_str!("../migrations/0.6.0.sql"),
         data: None,
     },
+    Migration {
+        sql: include_str!("../migrations/0.6.0-connections.sql"),
+        data: Some(migrate_connections),
+    },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wealthfolio_settings_become_a_connection() {
+        let conn = Connection::open_in_memory().unwrap();
+        for migration in &ALL[..3] {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, kind, created_at) VALUES ('depot', 'Depot', 'depot', ''), ('giro', 'Giro', 'checking', '');
+             INSERT INTO bank_connections (id, kind, name, blz, user_id, created_at) VALUES ('fints', 'fints', 'Bank', '12345678', 'kunde', '');
+             UPDATE accounts SET connection_id = 'fints' WHERE id = 'giro';
+             INSERT INTO settings (key, value) VALUES
+               ('wealthfolio.url', 'https://wf.example.com'),
+               ('wealthfolio.links', '{\"depot\":\"wf-1\",\"giro\":\"wf-2\"}'),
+               ('wealthfolio.synced_at', '2026-12-01T10:00:00Z');",
+        )
+        .unwrap();
+        conn.execute_batch(ALL[3].sql).unwrap();
+        (ALL[3].data.unwrap())(&conn).unwrap();
+        let (kind, url, synced): (String, String, String) = conn
+            .query_row(
+                "SELECT c.kind, c.url, c.last_sync_at FROM accounts a JOIN bank_connections c ON c.id = a.connection_id WHERE a.id = 'depot'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (kind.as_str(), url.as_str(), synced.as_str()),
+            (
+                "wealthfolio",
+                "https://wf.example.com",
+                "2026-12-01T10:00:00Z"
+            )
+        );
+        let giro: (String, Option<String>) = conn
+            .query_row(
+                "SELECT connection_id, connection_ref FROM accounts WHERE id = 'giro'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(giro, ("fints".to_string(), None));
+        let left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM settings WHERE key LIKE 'wealthfolio.%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+        let broken: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+    }
+}

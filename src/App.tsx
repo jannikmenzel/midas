@@ -16,6 +16,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { LockScreen, PIN_CHANGED } from "./components/LockScreen";
 import { SyncConflict } from "./components/SyncConflict";
 import { BankSyncHost, requestAllBankSync, useBankAutoSync } from "./components/BankSync";
+import { useWealthfolioAutoSync } from "./components/Wealthfolio";
 import { SyncStatusDock } from "./components/SyncStatus";
 import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
 import Overview from "./pages/Overview";
@@ -116,6 +117,7 @@ export default function App() {
   useAutoSync(reloadSettings);
 
   useBankAutoSync(Boolean(settings) && locked === false);
+  useWealthfolioAutoSync(Boolean(settings) && locked === false);
 
   const quotesOn = Boolean(settings?.quotes_enabled);
   const quotesAsked = useRef(false);
