@@ -1,17 +1,48 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Plus, Repeat, X } from "lucide-react";
-import { api, errorMessage, type Contract, type Suggestion } from "../lib/api";
+import { ArrowDownUp, Plus, RefreshCw, Repeat, X } from "lucide-react";
+import { api, errorMessage, type Contract, type ContractInput, type Suggestion } from "../lib/api";
 import { date, money } from "../lib/format";
 import { useQuery } from "../lib/hooks";
 import { queries } from "../lib/queries";
-import { t } from "../lib/i18n";
+import { t, type MessageKey } from "../lib/i18n";
 import { categoryName, FREQUENCIES, translated } from "../lib/labels";
 import { dataChanged, useApp, useDataChanged } from "../lib/nav";
-import { ContractSheet, type ContractTarget } from "../components/ContractSheet";
-import { RowChevron } from "../components/RowChevron";
-import { Amount, AnimatedMoney, Badge, Card, CategoryDot, cx, Empty, IconButton, Kpi, PageHeader, Placeholder, Skeleton, Tabs, useToast } from "../components/ui";
+import { ContractSheet, type ContractDraft, type ContractTarget } from "../components/ContractSheet";
+import { Amount, AnimatedMoney, Badge, Card, CategoryDot, cx, Empty, IconButton, Kpi, PickSelect, PageHeader, Placeholder, Skeleton, Tabs, useToast } from "../components/ui";
 
 type View = "costs" | "income" | "inactive";
+type GroupBy = "type" | "frequency";
+
+const SORT_KEY = "contracts-sort";
+const FREQUENCY_ORDER = Object.keys(FREQUENCIES) as (keyof typeof FREQUENCIES)[];
+const FREQUENCY_AMOUNT: Record<keyof typeof FREQUENCIES, MessageKey> = {
+  weekly: "{amount} / week",
+  biweekly: "{amount} / 2 weeks",
+  monthly: "{amount} / month",
+  quarterly: "{amount} / quarter",
+  half_yearly: "{amount} / half year",
+  yearly: "{amount} / year",
+  custom: "{amount} / {n} days",
+};
+
+function readSort(): GroupBy {
+  try {
+    const stored = localStorage.getItem(SORT_KEY);
+    if (stored === "type" || stored === "frequency") return stored;
+  } catch {
+  }
+  return "type";
+}
+
+function draftFrom(raw?: string): ContractDraft {
+  if (!raw) return { name: "" };
+  try {
+    const value = JSON.parse(raw) as Partial<ContractInput>;
+    return { ...value, name: value.name || "" };
+  } catch {
+    return { name: "" };
+  }
+}
 
 function Short({ short, long }: { short: string; long: string }) {
   return (
@@ -42,8 +73,9 @@ function Note({ c }: { c: Contract }) {
   );
 }
 
-function ContractRow({ c, onOpen }: { c: Contract; onOpen: () => void }) {
+function ContractRow({ c, onOpen, groupBy }: { c: Contract; onOpen: () => void; groupBy: GroupBy }) {
   const tint = c.category_color;
+  const subtitle = groupBy === "frequency" && c.next_due ? t("next {date}", { date: date(c.next_due) }) : FREQUENCIES[c.frequency];
   return (
     <li
       style={tint ? ({ "--tint": tint } as CSSProperties) : undefined}
@@ -64,12 +96,9 @@ function ContractRow({ c, onOpen }: { c: Contract; onOpen: () => void }) {
           </button>
           <Note c={c} />
         </span>
-        <span className="mt-0.5 block truncate text-xs text-muted">
-          {[FREQUENCIES[c.frequency], c.next_due ? t("next {date}", { date: date(c.next_due) }) : null].filter(Boolean).join(" · ")}
-        </span>
+        <span className="mt-0.5 block truncate text-xs text-muted">{subtitle}</span>
       </span>
-      <Amount cents={c.amount_cents} className="text-body" />
-      <RowChevron />
+      {c.amount_cents === 0 ? <span className="text-right text-body text-muted">{t("Variable")}</span> : <Amount cents={c.amount_cents} className="text-right text-body" />}
     </li>
   );
 }
@@ -183,7 +212,15 @@ export default function Contracts() {
   const toast = useToast();
   const { params } = useApp();
   const [view, setView] = useState<View>("costs");
-  const [sheet, setSheet] = useState<ContractTarget>(params.new === "1" ? { draft: { name: "" } } : null);
+  const [groupBy, setGroupBy] = useState<GroupBy>(readSort);
+  const [sheet, setSheet] = useState<ContractTarget>(() => (params.new === "1" ? { draft: draftFrom(params.draft) } : null));
+  const chooseSort = (next: GroupBy) => {
+    setGroupBy(next);
+    try {
+      localStorage.setItem(SORT_KEY, next);
+    } catch {
+    }
+  };
   const contracts = useQuery(queries.contracts());
   const overview = useQuery(queries.contractOverview());
   const suggestions = useQuery(queries.suggestions());
@@ -204,19 +241,24 @@ export default function Contracts() {
     pendingOpen.current = undefined;
     setSheet(c);
   }, [list]);
-  const inView = (c: Contract, v: View) => (v === "inactive" ? c.status !== "active" : c.status === "active" && (v === "costs" ? c.amount_cents < 0 : c.amount_cents > 0));
+  const inView = (c: Contract, v: View) => (v === "inactive" ? c.status !== "active" : c.status === "active" && (v === "costs" ? c.amount_cents <= 0 : c.amount_cents > 0));
   const shown = list.filter((c) => inView(c, view));
   const groups = useMemo(() => {
-    const out = new Map<string, { name: string; color: string | null; items: Contract[]; monthly: number }>();
+    const out = new Map<string, { name: string; items: Contract[]; monthly: number; total: number; order: number }>();
     for (const c of shown) {
-      const key = c.category_id ?? "";
-      const g = out.get(key) ?? { name: c.category_name ? translated(c.category_name, c.category_builtin) : categoryName(null), color: c.category_color, items: [], monthly: 0 };
+      const byFrequency = groupBy === "frequency";
+      const days = c.interval_days ?? 0;
+      const key = byFrequency ? `${c.frequency}:${c.frequency === "custom" ? days : ""}` : c.category_id ?? "";
+      const name = byFrequency ? FREQUENCIES[c.frequency] : c.category_name ? translated(c.category_name, c.category_builtin) : categoryName(null);
+      const order = byFrequency ? FREQUENCY_ORDER.indexOf(c.frequency) * 10000 + (c.frequency === "custom" ? days : 0) : 0;
+      const g = out.get(key) ?? { name, items: [], monthly: 0, total: 0, order };
       g.items.push(c);
       g.monthly += c.monthly_cents;
+      g.total += c.amount_cents;
       out.set(key, g);
     }
-    return [...out.values()].sort((a, b) => Math.abs(b.monthly) - Math.abs(a.monthly));
-  }, [shown]);
+    return [...out.values()].sort((a, b) => (groupBy === "frequency" ? a.order - b.order : Math.abs(b.monthly) - Math.abs(a.monthly)));
+  }, [shown, groupBy]);
 
   const o = overview.data;
   const accept = (s: Suggestion) =>
@@ -235,6 +277,17 @@ export default function Contracts() {
     try {
       await api.dismissSuggestion(s.key);
       suggestions.reload();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const rescan = async () => {
+    try {
+      await api.clearDismissedSuggestions();
+      const found = await suggestions.reload();
+      if (!found) return;
+      if (found.length) toast.success(found.length === 1 ? t("1 contract suggestion found") : t("{n} contract suggestions found", { n: found.length }));
+      else toast.warn(t("No contract suggestions found"));
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -276,9 +329,26 @@ export default function Contracts() {
         ]}
         value={view}
         onChange={setView}
+        actions={
+          <>
+            <IconButton label={t("Search again")} onClick={rescan}>
+              <RefreshCw className="size-4 touch:size-5" />
+            </IconButton>
+            <PickSelect
+              aria-label={t("Sort by")}
+              icon={<ArrowDownUp className="size-4" />}
+              options={[
+                { value: "type", label: t("Type") },
+                { value: "frequency", label: t("Frequency") },
+              ]}
+              value={groupBy}
+              onChange={(v) => chooseSort(v as GroupBy)}
+            />
+          </>
+        }
       />
 
-      <Card>
+      <Card className="overflow-hidden">
         {contracts.loading && !contracts.data ? (
           <Skeleton rows={6} />
         ) : groups.length === 0 ? (
@@ -287,15 +357,18 @@ export default function Contracts() {
           groups.map((g) => (
             <section key={g.name}>
               <header className="flex items-center justify-between gap-2 border-b border-line bg-subtle px-4 py-1.5 text-xs text-muted">
-                <span className="flex items-center gap-2">
-                  <CategoryDot color={g.color} />
-                  {g.name}
-                </span>
-                {view !== "inactive" && <span className="tabular">{t("{amount} / month", { amount: money(Math.abs(g.monthly)) })}</span>}
+                <span>{g.name}</span>
+                {view !== "inactive" && (
+                  <span className="tabular">
+                    {groupBy === "frequency"
+                      ? t(FREQUENCY_AMOUNT[g.items[0].frequency], { amount: money(Math.abs(g.total)), n: g.items[0].interval_days ?? 1 })
+                      : t("{amount} / month", { amount: money(Math.abs(g.monthly)) })}
+                  </span>
+                )}
               </header>
               <ul>
                 {g.items.map((c) => (
-                  <ContractRow key={c.id} c={c} onOpen={() => setSheet(c)} />
+                  <ContractRow key={c.id} c={c} groupBy={groupBy} onOpen={() => setSheet(c)} />
                 ))}
               </ul>
             </section>

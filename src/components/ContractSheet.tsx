@@ -37,11 +37,11 @@ interface Form {
 const num = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
 const int = (v: string) => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v))) || null);
 
-function toForm(c: Partial<ContractInput> & { name: string }): Form {
+function toForm(c: Partial<ContractInput> & { name: string; variable?: boolean }): Form {
   return {
-    kind: (c.amount_cents ?? -1) < 0 ? "cost" : "income",
+    kind: (c.amount_cents ?? 0) > 0 ? "income" : "cost",
     name: c.name,
-    amount: c.amount_cents ? centsToInput(Math.abs(c.amount_cents)) : "",
+    amount: c.amount_cents && !c.variable ? centsToInput(Math.abs(c.amount_cents)) : "",
     frequency: c.frequency ?? "monthly",
     interval_days: num(c.interval_days),
     first_due: c.first_due ?? todayIso(),
@@ -83,7 +83,7 @@ function Payments({ contract, onOpen, onAdd }: { contract: Contract; onOpen: (tx
     }
   };
   const unlink = (tx: Transaction) => run(api.bulkEdit({ ids: [tx.id], set_contract: true, contract_id: null }));
-  const linkMatching = () => run(api.linkContractTransactions(contract.id), (n) => t("{n} payments linked", { n }));
+  const linkMatching = () => run(api.linkContractTransactions(contract.id), (n) => (n === 1 ? t("1 payment linked") : t("{n} payments linked", { n })));
 
   return (
     <div className="flex flex-col gap-2 border-t border-line pt-4">
@@ -110,7 +110,7 @@ function Payments({ contract, onOpen, onAdd }: { contract: Contract; onOpen: (tx
               >
                 <span className="tabular text-muted max-md:hidden">{date(tx.date)}</span>
                 <span className="min-w-0">
-                  <span className="block truncate">{tx.counterparty || tx.purpose}</span>
+                  <span className="block truncate">{tx.name || tx.counterparty || tx.purpose}</span>
                   <span className="tabular block text-xs text-muted md:hidden">{date(tx.date)}</span>
                 </span>
                 <Amount cents={tx.amount_cents} className="text-right" />
@@ -152,8 +152,12 @@ export function ContractSheet({
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const save = async () => {
-    const cents = parseMoney(form.amount);
-    if (!cents) return toast.error(t("Enter an amount"));
+    const parsed = parseMoney(form.amount);
+    if (form.amount.trim() && parsed === null) {
+      toast.error(t("Enter a valid amount"));
+      return;
+    }
+    const cents = parsed ?? 0;
     setSaving(true);
     try {
       await api.saveContract({

@@ -75,6 +75,13 @@ impl Frequency {
         }
     }
 
+    pub fn mean_days(self) -> f64 {
+        match self.months() {
+            Some(m) => 365.25 / 12.0 * m as f64,
+            None => self.days() as f64,
+        }
+    }
+
     pub fn nth(self, first: NaiveDate, n: u32) -> NaiveDate {
         match self.months() {
             Some(m) => add_months(first, m * n),

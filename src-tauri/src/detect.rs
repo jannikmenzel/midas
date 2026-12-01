@@ -6,8 +6,10 @@ use serde::Serialize;
 
 use crate::contracts::{save_contract, ContractInput};
 use crate::error::AppResult;
+use crate::matching::{Booking, Fields, Pattern, Shared, CERTAIN};
 use crate::schedule::Frequency;
 use crate::settings;
+use crate::transactions::IS_REFUND;
 use crate::util::{iso, normalize_name, parse_date, today};
 
 const DISMISSED: &str = "dismissed_suggestions";
@@ -34,6 +36,7 @@ struct Hit {
     counterparty: String,
     category: Option<String>,
     account: String,
+    booking: Booking,
 }
 
 fn median(mut v: Vec<i64>) -> i64 {
@@ -55,6 +58,10 @@ pub fn dismiss_suggestion(conn: &Connection, key: String) -> AppResult<()> {
     settings::set(conn, DISMISSED, &serde_json::to_string(&keys)?)
 }
 
+pub fn clear_dismissed_suggestions(conn: &Connection) -> AppResult<()> {
+    settings::set(conn, DISMISSED, "[]")
+}
+
 fn most_common<'a>(values: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for v in values {
@@ -67,15 +74,10 @@ fn most_common<'a>(values: impl Iterator<Item = &'a str>) -> Option<String> {
 }
 
 fn analyze(key: String, hits: &[Hit], now: NaiveDate) -> Option<Suggestion> {
-    let typical = median(hits.iter().map(|h| h.amount).collect());
-    let steady: Vec<&Hit> = hits
-        .iter()
-        .filter(|h| (h.amount - typical).abs() * 4 <= typical.abs())
-        .collect();
-    if steady.len() < 3 {
+    if hits.len() < 3 {
         return None;
     }
-    let gaps: Vec<i64> = steady
+    let gaps: Vec<i64> = hits
         .windows(2)
         .map(|w| (w[1].date - w[0].date).num_days())
         .filter(|g| *g > 0)
@@ -91,13 +93,13 @@ fn analyze(key: String, hits: &[Hit], now: NaiveDate) -> Option<Suggestion> {
     if fitting * 4 < gaps.len() * 3 {
         return None;
     }
-    let last = steady.last()?;
+    let last = hits.last()?;
     let period = freq.nth(last.date, 1) - last.date;
     if now - last.date > period + period / 2 {
         return None;
     }
     let next = freq.next_on_or_after(last.date, now.max(last.date + Duration::days(1)));
-    let counterparty = most_common(steady.iter().map(|h| h.counterparty.as_str()))?;
+    let counterparty = most_common(hits.iter().map(|h| h.counterparty.as_str()))?;
     Some(Suggestion {
         key,
         name: counterparty.clone(),
@@ -107,49 +109,194 @@ fn analyze(key: String, hits: &[Hit], now: NaiveDate) -> Option<Suggestion> {
         monthly_cents: freq.monthly_cents(last.amount),
         last_date: iso(last.date),
         next_due: iso(next),
-        category_id: most_common(steady.iter().filter_map(|h| h.category.as_deref())),
+        category_id: most_common(hits.iter().filter_map(|h| h.category.as_deref())),
         account_id: last.account.clone(),
-        count: steady.len(),
-        confident: steady.len() >= 4 && fitting == gaps.len(),
+        count: hits.len(),
+        confident: hits.len() >= 4 && fitting == gaps.len(),
     })
+}
+
+struct Blocks(Vec<usize>);
+
+impl Blocks {
+    fn root(&mut self, i: usize) -> usize {
+        let mut root = i;
+        while self.0[root] != root {
+            root = self.0[root];
+        }
+        let mut at = i;
+        while self.0[at] != root {
+            let next = self.0[at];
+            self.0[at] = root;
+            at = next;
+        }
+        root
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.root(a), self.root(b));
+        self.0[a] = b;
+    }
+}
+
+fn blocks(keys: &[Vec<String>]) -> Vec<Vec<usize>> {
+    let mut sets = Blocks((0..keys.len()).collect());
+    let mut first: HashMap<&str, usize> = HashMap::new();
+    for (i, own) in keys.iter().enumerate() {
+        for key in own {
+            match first.get(key.as_str()) {
+                Some(&j) => sets.join(i, j),
+                None => {
+                    first.insert(key, i);
+                }
+            }
+        }
+    }
+    let mut groups: HashMap<usize, Vec<usize>> = HashMap::new();
+    for i in 0..keys.len() {
+        groups.entry(sets.root(i)).or_default().push(i);
+    }
+    let mut out: Vec<Vec<usize>> = groups.into_values().collect();
+    out.sort_by_key(|g| g[0]);
+    out
+}
+
+fn rhythm(cluster: &[Hit]) -> Option<Frequency> {
+    let mut dates: Vec<NaiveDate> = cluster.iter().map(|h| h.date).collect();
+    dates.sort_unstable();
+    let gaps: Vec<i64> = dates
+        .windows(2)
+        .map(|w| (w[1] - w[0]).num_days())
+        .filter(|g| *g > 0)
+        .collect();
+    if gaps.is_empty() {
+        return None;
+    }
+    Frequency::from_gap(median(gaps) as f64)
+}
+
+fn pattern_of(cluster: &[Hit]) -> Pattern {
+    let seed = &cluster[0];
+    let mut pattern = Pattern::new(
+        Some(&seed.counterparty),
+        None,
+        rhythm(cluster),
+        None,
+        Some(&seed.account),
+    );
+    pattern.learn(cluster.iter().map(|h| h.booking.clone()).collect());
+    pattern
+}
+
+fn clusters(mut members: Vec<Hit>) -> Vec<Vec<Hit>> {
+    members.sort_by_key(|h| std::cmp::Reverse(h.date));
+    let mut out = Vec::new();
+    while !members.is_empty() {
+        let mut cluster = vec![members.remove(0)];
+        let mut pattern = pattern_of(&cluster);
+        let mut rest = Vec::new();
+        for hit in members {
+            if pattern.certainty(&hit.booking) >= CERTAIN {
+                cluster.push(hit);
+                pattern = pattern_of(&cluster);
+            } else {
+                rest.push(hit);
+            }
+        }
+        members = rest;
+        cluster.sort_by_key(|h| h.date);
+        out.push(cluster);
+    }
+    out
 }
 
 pub fn suggestions_at(conn: &Connection, now: NaiveDate) -> AppResult<Vec<Suggestion>> {
     let since = iso(now - Duration::days(730));
-    let mut stmt = conn.prepare(
-        "SELECT t.date, t.amount_cents, t.counterparty, t.category_id, t.account_id
+    let mut stmt = conn.prepare(&format!(
+        "SELECT t.id, t.date, t.amount_cents, coalesce(t.name, t.counterparty), t.category_id, t.account_id, coalesce(t.counterparty, ''),
+                coalesce(t.purpose, ''), coalesce(t.counterparty_iban, ''), coalesce(t.creditor_id, ''), coalesce(t.mandate_ref, '')
          FROM transactions t
          LEFT JOIN categories c ON c.id = t.category_id
          WHERE t.date >= ?1 AND t.contract_id IS NULL AND t.transfer_peer_id IS NULL AND t.counterparty IS NOT NULL
-           AND COALESCE(c.kind, '') <> 'transfer'
-         ORDER BY t.date",
-    )?;
-    let mut groups: HashMap<String, Vec<Hit>> = HashMap::new();
+           AND COALESCE(c.kind, '') <> 'transfer' AND NOT {IS_REFUND}
+         ORDER BY t.date"
+    ))?;
+    let mut hits = Vec::new();
     let rows = stmt.query_map(params![since], |r| {
         Ok((
             r.get::<_, String>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, String>(2)?,
-            r.get(3)?,
-            r.get(4)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, String>(5)?,
+            [
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, String>(9)?,
+                r.get::<_, String>(10)?,
+            ],
         ))
     })?;
     for row in rows {
-        let (date, amount, counterparty, category, account) = row?;
-        let (Some(date), name) = (parse_date(&date), normalize_name(&counterparty)) else {
+        let (id, date, amount, name, category, account, [raw, purpose, iban, creditor, mandate]) =
+            row?;
+        let Some(date) = parse_date(&date) else {
             continue;
         };
-        if name.is_empty() {
-            continue;
-        }
-        let key = format!("{}:{name}", if amount < 0 { "out" } else { "in" });
-        groups.entry(key).or_default().push(Hit {
+        let booking = Booking::new(Fields {
+            id: &id,
+            account: &account,
+            date: Some(date),
+            amount,
+            counterparty: &raw,
+            name: &name,
+            purpose: &purpose,
+            iban: &iban,
+            creditor: &creditor,
+            mandate: &mandate,
+        });
+        hits.push(Hit {
             date,
             amount,
-            counterparty,
+            counterparty: name,
             category,
             account,
+            booking,
         });
+    }
+    let shared = Shared::of(hits.iter().map(|h: &Hit| &h.booking));
+    let mut keys = Vec::new();
+    for hit in &mut hits {
+        hit.booking = hit.booking.clone().without(&shared);
+        let direction = if hit.amount < 0 { "out" } else { "in" };
+        keys.push(
+            std::iter::once(hit.booking.key.as_str())
+                .filter(|k| !k.is_empty())
+                .chain(hit.booking.identifiers())
+                .map(|v| format!("{direction}:{v}"))
+                .collect::<Vec<_>>(),
+        );
+    }
+    let mut slots: Vec<Option<Hit>> = hits.into_iter().map(Some).collect();
+    let mut groups: HashMap<String, Vec<Hit>> = HashMap::new();
+    for block in blocks(&keys) {
+        let members = block.into_iter().filter_map(|i| slots[i].take()).collect();
+        for cluster in clusters(members) {
+            let direction = if cluster[0].amount < 0 { "out" } else { "in" };
+            let name = most_common(cluster.iter().map(|h| h.counterparty.as_str()))
+                .map(|n| normalize_name(&n))
+                .unwrap_or_default();
+            let mut key = format!("{direction}:{name}");
+            if groups.contains_key(&key) {
+                key = format!(
+                    "{key}:{}",
+                    median(cluster.iter().map(|h| h.amount.abs()).collect())
+                );
+            }
+            groups.insert(key, cluster);
+        }
     }
     let skip = dismissed(conn)?;
     let matchers: Vec<String> = conn
@@ -295,7 +442,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec![("HUK-Coburg", "quarterly"), ("SPOTIFY AB 4711", "monthly")]
+            vec![("HUK-Coburg", "quarterly"), ("Spotify", "monthly")]
         );
         let spotify = &found[1];
         assert_eq!(spotify.amount_cents, -1399);
@@ -354,6 +501,75 @@ mod tests {
         let mut c = contract("Spotify", -1399, "monthly", "2026-07-03");
         c.match_counterparty = Some("spotify".into());
         save_contract(&conn, c).unwrap();
+        assert!(suggestions_at(&conn, d("2026-11-24")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clearing_dismissed_brings_suggestions_back() {
+        let conn = open_in_memory();
+        seed(&conn);
+        dismiss_suggestion(&conn, "out:huk coburg".into()).unwrap();
+        let found = suggestions_at(&conn, d("2026-11-24")).unwrap();
+        assert!(!found.iter().any(|s| s.name == "HUK-Coburg"));
+        clear_dismissed_suggestions(&conn).unwrap();
+        let found = suggestions_at(&conn, d("2026-11-24")).unwrap();
+        assert!(found.iter().any(|s| s.name == "HUK-Coburg"));
+    }
+
+    #[test]
+    fn slowly_rising_amounts_stay_one_group() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        for (date, cents) in [
+            ("2026-09-05", -10000),
+            ("2026-10-05", -11000),
+            ("2026-11-05", -12000),
+        ] {
+            let mut t = input("giro", date, cents, "Nordlicht Werkstatt");
+            t.purpose = Some("Mitgliedsbeitrag 1/2026".into());
+            save_transaction(&conn, t).unwrap();
+        }
+        let found = suggestions_at(&conn, d("2026-11-24")).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].name, "Nordlicht Werkstatt");
+        assert_eq!(found[0].count, 3);
+        assert!(!found[0].confident);
+    }
+
+    #[test]
+    fn one_recipient_with_two_different_payments_gives_two_suggestions() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        for (date, cents, purpose) in [
+            ("2026-09-05", -10000, "Spende 1/2026"),
+            ("2026-10-05", -11000, "Spende 2/2026"),
+            ("2026-11-05", -12000, "Spende 3/2026"),
+            ("2026-09-06", -5000, "Miete 1/2026"),
+            ("2026-10-06", -5000, "Miete 2/2026"),
+            ("2026-11-06", -5000, "Miete 3/2026"),
+        ] {
+            let mut t = input("giro", date, cents, "Verein Nord");
+            t.purpose = Some(purpose.into());
+            save_transaction(&conn, t).unwrap();
+        }
+        let found = suggestions_at(&conn, d("2026-11-24")).unwrap();
+        let amounts: Vec<(i64, usize)> = found.iter().map(|s| (s.amount_cents, s.count)).collect();
+        assert_eq!(amounts, vec![(-12000, 3), (-5000, 3)]);
+    }
+
+    #[test]
+    fn purchases_with_scattered_amounts_are_no_contract() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        for (date, cents) in [
+            ("2026-07-03", -2695),
+            ("2026-08-03", -9999),
+            ("2026-09-03", -450),
+            ("2026-10-03", -4289),
+            ("2026-11-03", -1599),
+        ] {
+            save_transaction(&conn, input("giro", date, cents, "Versandhaus Nord")).unwrap();
+        }
         assert!(suggestions_at(&conn, d("2026-11-24")).unwrap().is_empty());
     }
 }

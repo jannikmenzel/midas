@@ -53,6 +53,29 @@ pub fn normalize_name(s: &str) -> String {
     out
 }
 
+const GENERIC_PURPOSE_WORDS: &[&str] = &[
+    "abbuchung",
+    "beitrag",
+    "einzahlung",
+    "entgelt",
+    "gutschrift",
+    "rechnung",
+    "website",
+    "zahlung",
+];
+
+pub fn purpose_tokens(s: &str) -> Vec<String> {
+    fold(s)
+        .split(' ')
+        .map(str::to_string)
+        .filter(|w| {
+            w.chars().count() >= 5
+                && !w.chars().any(|c| c.is_ascii_digit())
+                && !GENERIC_PURPOSE_WORDS.contains(&w.as_str())
+        })
+        .collect()
+}
+
 pub fn fold(s: &str) -> String {
     let mut plain = String::new();
     for c in s.to_lowercase().chars() {
@@ -66,11 +89,6 @@ pub fn fold(s: &str) -> String {
         }
     }
     plain.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-pub fn contains_folded(hay: &str, needle: &str) -> bool {
-    let needle = fold(needle);
-    !needle.is_empty() && fold(hay).contains(&needle)
 }
 
 pub fn slugify(name: &str) -> String {
@@ -108,5 +126,18 @@ mod tests {
     #[test]
     fn slugify_handles_umlauts() {
         assert_eq!(slugify("Küche & Bad"), "kueche-bad");
+    }
+
+    #[test]
+    fn purpose_tokens_skip_numbers_short_and_generic_words() {
+        assert_eq!(
+            purpose_tokens("KFN123 Miete 7/2026 Rechnung Wohnungsmiete Güter"),
+            vec!["miete", "wohnungsmiete", "gueter"]
+        );
+        assert_eq!(
+            purpose_tokens("D01-0000000 AMZNPrime DE AB12"),
+            vec!["amznprime".to_string()]
+        );
+        assert!(purpose_tokens("Entgelt 7/2026").is_empty());
     }
 }
