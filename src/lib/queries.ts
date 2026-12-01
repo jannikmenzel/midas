@@ -10,6 +10,11 @@ const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 
 export const IMPORTS_PAGE_SIZE = 5;
 
+export async function syncableBanks() {
+  const [available, list] = await Promise.all([api.fintsAvailable(), api.bankConnections()]);
+  return available ? list.filter((c) => c.kind === "fints" && c.accounts.length > 0) : [];
+}
+
 export function cashflowStart(): Date {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth() - 11, 1);
@@ -20,6 +25,7 @@ export const queries = {
   categories: () => ({ key: "categories", fn: () => api.listCategories() }),
   rules: () => ({ key: "rules", fn: () => api.listRules() }),
   imports: () => ({ key: "imports", fn: () => api.listImportsPage(IMPORTS_PAGE_SIZE, 0) }),
+  syncableBanks: () => ({ key: "syncable_banks", fn: syncableBanks }),
   netWorth: () => ({ key: "net_worth", fn: () => api.netWorth() }),
   history: (range: Range) => ({ key: `net_worth_history:${range}`, fn: () => api.netWorthHistory(range) }),
   portfolio: () => ({ key: "portfolio", fn: () => api.portfolio() }),

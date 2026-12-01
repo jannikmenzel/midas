@@ -12,6 +12,7 @@ import { dataChanged, notifyUpdateChecked, useApp, useDataChanged, type Theme } 
 import { AccountSheet, ColorPicker, type AccountTarget } from "../components/AccountSheet";
 import { DeleteButton } from "../components/DeleteButton";
 import { UpdateNotes, useUpdate } from "../components/Update";
+import { BankAutoToggle } from "../components/BankSync";
 import { SyncCard } from "../components/SyncCard";
 import { BIOMETRICS, PIN_CHANGED, PIN_LENGTH, PinInput, PinScreen, usePinCooldown } from "../components/LockScreen";
 import { useBackClose, useEscape } from "../components/overlay";
@@ -69,6 +70,7 @@ function General() {
               desktopHint
             />
           </Section>
+          <BankAutoToggle />
         </div>
       </Card>
       <AppLockCard />
@@ -375,7 +377,9 @@ function ImportLogRow({ log }: { log: ImportLogEntry }) {
   return (
     <li className="flex h-14 shrink-0 items-center gap-3 px-4">
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-body font-medium">{log.file_name || (log.source === "broker" ? t("Broker CSV") : t("Bank CSV"))}</span>
+        <span className="block truncate text-body font-medium">
+          {log.file_name || (log.source === "broker" ? t("Broker CSV") : log.source === "fints" ? t("Bank sync") : t("Bank CSV"))}
+        </span>
         <span className="block truncate text-xs text-muted">
           {log.account_name} · {relativeTime(log.created_at)} · {t("{n} imported", { n: log.imported })}
           {log.duplicates > 0 && ` · ${t("{n} duplicates", { n: log.duplicates })}`}

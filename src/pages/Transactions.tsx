@@ -11,6 +11,7 @@ import { useCompact } from "../lib/platform";
 import { useBackClose, useEscape } from "../components/overlay";
 import { TransactionSheet, type TransactionTarget } from "../components/TransactionSheet";
 import { ImportDialog } from "../components/ImportDialog";
+import { clearNewBookings, newBookings } from "../components/BankSync";
 import { DeleteButton } from "../components/DeleteButton";
 import { DateScrubber, monthsBetween } from "../components/DateScrubber";
 import { parseDateQuery } from "../lib/datequery";
@@ -92,6 +93,7 @@ function Row({
   selected,
   selecting,
   compact,
+  fresh,
   onToggle,
   onOpen,
 }: {
@@ -99,6 +101,7 @@ function Row({
   selected: boolean;
   selecting: boolean;
   compact: boolean;
+  fresh: boolean;
   onToggle: () => void;
   onOpen: () => void;
 }) {
@@ -149,6 +152,7 @@ function Row({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate text-body">{title}</span>
+            {fresh && <Badge tone="pos">{t("New")}</Badge>}
             {tx.refund_peer_id && <RotateCcw className="size-3 shrink-0 text-muted" aria-label={t("Linked refund")} />}
             {tx.status === "pending" && <Clock className="size-3 shrink-0 text-warn" aria-label={t("Pending")} />}
           </span>
@@ -280,6 +284,8 @@ export default function Transactions() {
   const [accountIds, setAccountIds] = useState<string[]>(params.account ? [params.account] : []);
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [fresh] = useState(newBookings);
+  useEffect(() => () => clearNewBookings(fresh), [fresh]);
   const [sheet, setSheet] = useState<TransactionTarget>(params.new === "1" ? { new: true } : null);
   const [importing, setImporting] = useState(params.import === "1");
   const debounced = useDebounced(search);
@@ -566,6 +572,7 @@ export default function Transactions() {
                       selected={selected.has(tx.id)}
                       selecting={selected.size > 0}
                       compact={compact}
+                      fresh={fresh.has(tx.id)}
                       onToggle={() => toggle(tx.id)}
                       onOpen={() => setSheet(tx)}
                     />

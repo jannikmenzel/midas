@@ -34,6 +34,7 @@ ureq = "2"
 schemars = "1"
 tauri-plugin-opener = "2"
 tauri-plugin-biometric = "2"
+fints-client = "0.1.0"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

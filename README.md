@@ -23,6 +23,7 @@ Midas keeps track of your accounts, spending, contracts and investments without 
 | Overview | Net worth, income and spending this month compared to last month, spending by category, cash flow, contract payments due in the next 30 days |
 | Statistics | Average income and spending per month, savings rate, how much each month varies, spending and income by category, biggest payees and payers. Over 1, 3, 6 or 12 months, a custom range or all time, counting full months only |
 | Transactions | All accounts in one list, search and filters by period, account, category and type, transfers between your own accounts, pending bookings, bulk category changes |
+| Bank sync | Balances and bookings straight from German banks over FinTS, with PIN/TAN and app approval in Midas. On the first start of the day, on request or by pulling down on the overview, per device |
 | Import | CSV exports from banks, PayPal and brokers with automatic column detection, a preview with categories, duplicate detection, a balance check and a backup before every import |
 | Categories | Built-in categories with subcategories, your own categories, rules by recipient, purpose, IBAN, account or amount |
 | Automatic sorting | Clean names instead of raw bank text, a built-in list of common merchants and keywords, review cards for everything Midas is unsure about. Every decision, every changed category and every new name becomes a visible rule |
@@ -60,6 +61,7 @@ Midas has no account, no server and no tracking. Your data lives in `midas.db` i
 Midas only goes online for:
 
 - **Updates:** a check on GitHub Releases.
+- **Bank sync:** off until you add a bank. Midas talks to the FinTS server of your bank directly, no third party in between. The PIN is only kept when you ask for it, in the secure storage of the device. TANs are never stored.
 - **Prices:** off by default. When turned on, only the ISIN or ticker of your securities is sent to Yahoo Finance.
 - **Sync:** off by default. Midas copies the whole database to a WebDAV folder you choose, for example on your NAS, and asks which version to keep when both sides changed. Use a server user limited to that folder, and a VPN instead of an open port for access from outside.
 

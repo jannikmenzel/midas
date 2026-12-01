@@ -65,6 +65,13 @@ function dateTime(ts: string): string {
   return d.toLocaleString(locale(), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
+export function isToday(ts: string | null | undefined): boolean {
+  if (!ts) return false;
+  const d = new Date(ts);
+  const now = new Date();
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+}
+
 export function relativeTime(ts: string): string {
   const diff = (Date.now() - new Date(ts).getTime()) / 1000;
   if (diff < 60) return t("just now");

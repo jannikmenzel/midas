@@ -1,14 +1,16 @@
 import { useState, type CSSProperties } from "react";
-import { ArrowRight, Plus, Wallet } from "lucide-react";
+import { ArrowRight, Plus, RefreshCw, Wallet } from "lucide-react";
+import { errorMessage } from "../lib/api";
 import { date, money, pctChange } from "../lib/format";
 import { useQuery } from "../lib/hooks";
 import { cashflowStart, queries } from "../lib/queries";
 import { locale, t } from "../lib/i18n";
 import { translated } from "../lib/labels";
 import { useApp, useDataChanged } from "../lib/nav";
+import { requestAllBankSync } from "../components/BankSync";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
-import { Amount, AnimatedMoney, Button, Card, CategoryBadge, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Skeleton } from "../components/ui";
+import { Amount, AnimatedMoney, Button, Card, CategoryBadge, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Skeleton, useToast } from "../components/ui";
 
 function monthKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -153,25 +155,42 @@ function UpcomingCard() {
 
 export default function Overview() {
   const { go } = useApp();
+  const toast = useToast();
   const [sheet, setSheet] = useState<AccountTarget>(null);
   const accounts = useQuery(queries.accounts());
   const worth = useQuery(queries.netWorth());
   const page = useQuery(queries.monthTotals("this_month"));
   const previous = useQuery(queries.monthTotals("last_month"));
+  const banks = useQuery(queries.syncableBanks());
   useDataChanged(accounts.reload);
   useDataChanged(worth.reload);
   useDataChanged(page.reload);
   useDataChanged(previous.reload);
+  useDataChanged(banks.reload);
 
   const list = accounts.data ?? [];
   const p = page.data;
   const prev = previous.data;
+  const canSync = Boolean(banks.data?.length);
+  const syncAllAccounts = () => requestAllBankSync().catch((e) => toast.error(errorMessage(e)));
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
         title={t("Overview")}
         subtitle={new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" })}
+        actions={
+          canSync && (
+            <Button
+              variant="ghost"
+              aria-label={t("Sync all accounts")}
+              title={t("Sync all accounts")}
+              icon={<RefreshCw className="size-4 touch:size-5" />}
+              className="md:hidden"
+              onClick={() => void syncAllAccounts()}
+            />
+          )
+        }
         primary={!(accounts.data && list.length === 0) ? { label: t("New transaction"), icon: <Plus className="size-3.5" />, onClick: () => go("transactions", { new: "1" }) } : undefined}
       />
       {accounts.data && list.length === 0 ? (

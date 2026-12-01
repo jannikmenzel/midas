@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, expect, test, vi } from "vitest";
 import App from "./App";
@@ -82,6 +83,52 @@ test("leaves prices alone when the price service is off", async () => {
   renderApp();
   expect(await screen.findByRole("heading", { name: "Overview" })).toBeTruthy();
   expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "refresh_quotes")).toBe(false);
+});
+
+test("pulling down on mobile overview fetches linked bank accounts", async () => {
+  data.list_accounts = [account];
+  data.bank_connections = [
+    {
+      id: "connection-1",
+      kind: "fints",
+      name: "Testbank",
+      blz: "12345678",
+      user_id: "user",
+      last_sync_at: null,
+      last_error: null,
+      accounts: [{ id: "giro", name: "Girokonto" }],
+    },
+  ];
+  data.fints_available = true;
+  data.bank_sync = { run: null, need_pin: false, tan: null, accounts: [], unlinked: [] };
+  vi.mocked(invoke).mockClear();
+  renderApp();
+  await screen.findByText("Net worth");
+  await screen.findByRole("button", { name: "Sync all accounts" });
+  const main = document.querySelector("main")!;
+  const dispatchTouch = (type: string, y: number, active: boolean, target: Element = main) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    const touch = { identifier: 1, target, clientX: 20, clientY: y };
+    Object.defineProperty(event, "touches", { value: active ? [touch] : [] });
+    Object.defineProperty(event, "changedTouches", { value: [touch] });
+    target.dispatchEvent(event);
+  };
+  const syncs = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "bank_sync").length;
+  act(() => {
+    dispatchTouch("touchstart", 100, true);
+    dispatchTouch("touchmove", 180, true);
+  });
+  expect(screen.getByRole("status").textContent).toBe("Release to sync accounts");
+  act(() => dispatchTouch("touchend", 180, false));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("bank_sync", { id: "connection-1", pin: null, remember: false }));
+  await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  const button = screen.getByRole("button", { name: "Sync all accounts" });
+  act(() => {
+    dispatchTouch("touchstart", 100, true, button);
+    dispatchTouch("touchend", 100, false, button);
+  });
+  await act(async () => {});
+  expect(syncs()).toBe(1);
 });
 
 test("asks for the PIN before showing anything", async () => {

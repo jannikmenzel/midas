@@ -7,6 +7,7 @@ import { ACCOUNT_KINDS, COLORS, valuedByHand } from "../lib/labels";
 import { dataChanged } from "../lib/nav";
 import { Button, cx, DateInput, Field, IbanInput, Input, PickSelect, Sheet, Toggle, useToast } from "./ui";
 import { DeleteButton, DeleteIcon } from "./DeleteButton";
+import { BankLink } from "./BankSync";
 
 export type AccountTarget = Account | { kind: AccountKind } | null;
 
@@ -165,6 +166,7 @@ export function AccountSheet({ target, onClose, onSaved }: { target: AccountTarg
           <ColorPicker value={form.color} onChange={(c) => set("color", c)} />
         </Field>
         <Toggle checked={form.in_net_worth} onChange={(v) => set("in_net_worth", v)} label={t("Count towards net worth")} />
+        {existing && !handValued && <BankLink accountId={existing.id} iban={existing.iban} />}
         {existing && <Toggle checked={form.archived} onChange={(v) => set("archived", v)} label={t("Archived")} hint={t("Hidden from lists, history stays.")} />}
         {existing && handValued && (
           <Field label={t("Value over time")}>

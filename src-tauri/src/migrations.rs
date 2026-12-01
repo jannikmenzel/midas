@@ -22,4 +22,8 @@ pub const ALL: &[Migration] = &[
         sql: include_str!("../migrations/0.5.0.sql"),
         data: Some(migrate_0_5_0),
     },
+    Migration {
+        sql: include_str!("../migrations/0.6.0.sql"),
+        data: None,
+    },
 ];

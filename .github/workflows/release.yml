@@ -98,6 +98,7 @@ jobs:
           TAURI_BUNDLER_DMG_IGNORE_CI: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          MIDAS_FINTS_PRODUCT_ID: ${{ secrets.FINTS_PRODUCT_ID }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           releaseBody: ${{ needs.create-release.outputs.notes }}
@@ -168,6 +169,7 @@ jobs:
       - name: Build APK
         env:
           NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          MIDAS_FINTS_PRODUCT_ID: ${{ secrets.FINTS_PRODUCT_ID }}
         run: npm run tauri android build -- --apk --target aarch64 --config "$RUNNER_TEMP/notices.conf.json"
 
       - name: Upload APK

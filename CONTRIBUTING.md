@@ -17,6 +17,10 @@ npm run tauri dev
 npm run tauri android dev
 ```
 
+Bank sync over FinTS needs a product registration number from the [Deutsche Kreditwirtschaft](https://www.fints.org/de/hersteller/produktregistrierung). It is only used for the registered Midas builds and must not be committed. Set it as `MIDAS_FINTS_PRODUCT_ID` when building, the release workflow reads it from the `FINTS_PRODUCT_ID` secret. Without it Midas builds and runs as usual, only bank sync is turned off.
+
+Passwords and PINs live in one keychain entry. On macOS, debug builds reach it through `/usr/bin/security`, because the keychain ties access to the hash of each build. macOS asks once, and "Always Allow" keeps working across rebuilds.
+
 `npm install` also sets up the Git hooks. Before each commit they run the checks below.
 
 ## Checks

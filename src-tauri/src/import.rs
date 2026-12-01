@@ -38,6 +38,7 @@ pub struct ImportResult {
     pub other_currency: usize,
     pub balance: Option<BalanceCheck>,
     pub to_review: usize,
+    pub new_ids: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -260,6 +261,7 @@ pub fn ingest(
         other_currency,
         balance,
         to_review: crate::review::review_count(conn)?,
+        new_ids: inserted,
     })
 }
 
@@ -309,6 +311,77 @@ pub fn list_imports_page(conn: &Connection, limit: i64, offset: i64) -> AppResul
         items: rows.collect::<Result<_, _>>()?,
         total_count,
     })
+}
+
+fn drop_empty_log(conn: &Connection, account_id: &str, source: &str) -> AppResult<()> {
+    conn.execute(
+        "DELETE FROM imports WHERE account_id = ?1 AND source = ?2 AND imported = 0",
+        params![account_id, source],
+    )?;
+    Ok(())
+}
+
+const SYNC_TOLERANCE_DAYS: i64 = 2;
+
+fn known_by_amount(
+    conn: &Connection,
+    account_id: &str,
+    rows: &[RawTransaction],
+) -> AppResult<Vec<bool>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM transactions WHERE account_id = ?1 AND amount_cents = ?2 AND date BETWEEN ?3 AND ?4
+         ORDER BY abs(julianday(date) - julianday(?5)), id",
+    )?;
+    let mut found = vec![false; rows.len()];
+    let mut claimed = HashSet::new();
+    for days in [0, SYNC_TOLERANCE_DAYS] {
+        let span = Duration::days(days);
+        for (row, flag) in rows.iter().zip(&mut found) {
+            if *flag {
+                continue;
+            }
+            let ids = stmt
+                .query_map(
+                    params![
+                        account_id,
+                        row.amount_cents,
+                        iso(row.date - span),
+                        iso(row.date + span),
+                        iso(row.date)
+                    ],
+                    |r| r.get::<_, String>(0),
+                )?
+                .collect::<Result<Vec<_>, _>>()?;
+            if let Some(id) = ids.into_iter().find(|id| !claimed.contains(id)) {
+                claimed.insert(id);
+                *flag = true;
+            }
+        }
+    }
+    Ok(found)
+}
+
+pub fn ingest_synced(
+    conn: &Connection,
+    account_id: &str,
+    source: &str,
+    mut parsed: Parsed,
+) -> AppResult<ImportResult> {
+    let known = known_by_amount(conn, account_id, &parsed.rows)?;
+    let before = parsed.rows.len();
+    parsed.rows = parsed
+        .rows
+        .into_iter()
+        .zip(known)
+        .filter_map(|(row, known)| (!known).then_some(row))
+        .collect();
+    let dropped = before - parsed.rows.len();
+    let mut result = ingest(conn, account_id, source, None, parsed)?;
+    result.duplicates += dropped;
+    if result.imported == 0 {
+        drop_empty_log(conn, account_id, source)?;
+    }
+    Ok(result)
 }
 
 pub fn clear_import_log(conn: &Connection) -> AppResult<()> {
@@ -884,6 +957,7 @@ mod tests {
             m.clone(),
         )
         .unwrap();
+        assert_eq!(first.new_ids.len(), 3);
         assert_eq!(
             first,
             ImportResult {
@@ -891,6 +965,7 @@ mod tests {
                 duplicates: 0,
                 skipped: 1,
                 to_review: 1,
+                new_ids: first.new_ids.clone(),
                 ..Default::default()
             }
         );
@@ -1355,5 +1430,76 @@ mod regression {
         assert!(p.rows.is_empty());
         assert_eq!(p.skipped, 1);
         assert!(csv_preview(&open_in_memory(), vec![b'a'; MAX_BYTES + 1]).is_err());
+    }
+
+    fn synced_row(date: &str, cents: i64, text: &str) -> RawTransaction {
+        RawTransaction {
+            date: NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap(),
+            value_date: None,
+            amount_cents: cents,
+            counterparty: Some(text.into()),
+            iban: None,
+            purpose: None,
+            creditor: None,
+            mandate: None,
+        }
+    }
+
+    fn parsed(rows: Vec<RawTransaction>) -> Parsed {
+        Parsed {
+            rows,
+            skipped: 0,
+            other_currency: 0,
+            balance: None,
+        }
+    }
+
+    #[test]
+    fn synced_bookings_match_other_sources_by_amount_and_date() {
+        let conn = open_in_memory();
+        crate::transactions::tests::account(&conn, "giro");
+        ingest(
+            &conn,
+            "giro",
+            "csv",
+            None,
+            parsed(vec![synced_row("2026-11-13", 200000, "Export")]),
+        )
+        .unwrap();
+        let done = ingest_synced(
+            &conn,
+            "giro",
+            "remote",
+            parsed(vec![
+                synced_row("2026-11-14", 200000, "Einzahlung"),
+                synced_row("2026-11-13", 200000, "Einzahlung"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!((done.imported, done.duplicates), (1, 1));
+        let dates: Vec<String> = conn
+            .prepare("SELECT date FROM transactions ORDER BY date")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(dates, vec!["2026-11-13", "2026-11-14"]);
+        let again = ingest_synced(
+            &conn,
+            "giro",
+            "remote",
+            parsed(vec![synced_row("2026-11-14", 200000, "Einzahlung")]),
+        )
+        .unwrap();
+        assert_eq!(again.imported, 0);
+        let logged: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM imports WHERE source = 'remote'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, 1);
     }
 }

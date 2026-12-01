@@ -131,6 +131,15 @@ macro_rules! commands {
             tauri::generate_handler![
                 $($name,)*
                 refresh_quotes,
+                crate::fints::fints_available,
+                crate::fints::fints_banks,
+                crate::fints::bank_connections,
+                crate::fints::save_bank_connection,
+                crate::fints::delete_bank_connection,
+                crate::fints::bank_sync,
+                crate::fints::bank_sync_tan,
+                crate::fints::bank_sync_poll,
+                crate::fints::bank_sync_cancel,
                 crate::sync::sync_settings,
                 crate::sync::save_sync_settings,
                 crate::sync::sync_now,

@@ -97,7 +97,7 @@ export function useFloatingPanel(height: number, width: number, title?: string) 
     )
     );
 
-  return { open, show, hide, anchor, panel, compact };
+  return { open, show, hide, anchor, popup, panel, compact };
 }
 
 export function DateInput({

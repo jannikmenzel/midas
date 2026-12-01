@@ -6,7 +6,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- Bank sync over FinTS: connect an account to its bank in the account view, fetch balances and bookings with PIN and TAN or app approval, optionally on the first start of the day. Accounts are matched by IBAN, and the fetch goes through the same checks as the CSV import
+- The fetch runs in a small status card at the bottom left and only reports new bookings or problems. PIN and TAN still ask in a dialog
+- On phones, pulling down on the overview or the sync button fetches all connected banks
+- Saved bank logins show up when the login field is focused and can be removed, also after a failed first fetch
 - The import log can be cleared. Imported bookings stay
+- Bank sync only shows up in the import log when something new came in, and it recognises bookings from other sources such as a CSV import by amount and date
 
 ### Changed
 

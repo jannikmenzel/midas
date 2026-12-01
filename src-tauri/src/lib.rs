@@ -1,5 +1,6 @@
 mod accounts;
 mod assets;
+mod bank;
 mod catalog;
 mod categories;
 mod commands;
@@ -8,6 +9,7 @@ mod db;
 mod depot_import;
 mod detect;
 mod error;
+mod fints;
 mod i18n;
 mod import;
 mod lock;
@@ -54,6 +56,7 @@ pub fn run() {
             i18n::set_language(&settings::get_settings(&conn)?.language);
             app.manage(db::AppState::new(conn));
             app.manage(updater::UpdateState::default());
+            app.manage(fints::Runs::default());
             updater::spawn(app.handle().clone());
             Ok(())
         })

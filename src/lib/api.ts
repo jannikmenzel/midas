@@ -355,6 +355,48 @@ export interface TradeDraft {
   skipped: number;
 }
 
+export interface BankConnection {
+  id: string;
+  kind: "fints" | "enable";
+  name: string;
+  blz: string | null;
+  user_id: string | null;
+  last_sync_at: string | null;
+  last_error: string | null;
+  accounts: { id: string; name: string }[];
+}
+
+export interface BankHit {
+  blz: string;
+  name: string;
+}
+
+export interface TanPrompt {
+  challenge: string;
+  decoupled: boolean;
+  wait_ms: number;
+  ask_before_poll: boolean;
+  rejected: string | null;
+}
+
+export interface AccountSync {
+  account_id: string;
+  account_name: string;
+  imported: number;
+  duplicates: number;
+  other_currency: number;
+  balance: BalanceCheck | null;
+  new_ids: string[];
+}
+
+export interface SyncStep {
+  run: string | null;
+  need_pin: boolean;
+  tan: TanPrompt | null;
+  accounts: AccountSync[];
+  unlinked: string[];
+}
+
 export interface ImportResult {
   imported: number;
   duplicates: number;
@@ -728,6 +770,15 @@ export const api = {
   saveValuation: (input: ValuationInput) => invoke<string>("save_valuation", { input }),
   deleteValuation: (id: string) => invoke<void>("delete_valuation", { id }),
   refreshQuotes: () => invoke<QuoteRefresh>("refresh_quotes"),
+  fintsAvailable: () => invoke<boolean>("fints_available"),
+  fintsBanks: (query: string) => invoke<BankHit[]>("fints_banks", { query }),
+  bankConnections: () => invoke<BankConnection[]>("bank_connections"),
+  saveBankConnection: (input: { id: string | null; name: string; blz: string; user_id: string }) => invoke<BankConnection>("save_bank_connection", { input }),
+  deleteBankConnection: (id: string) => invoke<void>("delete_bank_connection", { id }),
+  bankSync: (id: string, pin: string | null, remember: boolean) => invoke<SyncStep>("bank_sync", { id, pin, remember }),
+  bankSyncTan: (run: string, tan: string) => invoke<SyncStep>("bank_sync_tan", { run, tan }),
+  bankSyncPoll: (run: string) => invoke<SyncStep>("bank_sync_poll", { run }),
+  bankSyncCancel: (run: string) => invoke<void>("bank_sync_cancel", { run }),
 
   syncSettings: () => invoke<SyncInfo>("sync_settings"),
   saveSyncSettings: (input: SyncInput) => invoke<SyncInfo>("save_sync_settings", { input }),

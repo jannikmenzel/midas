@@ -22,7 +22,7 @@ import { Button, cx, IconButton } from "./ui-base";
 import { useFloatingPanel } from "./ui-fields";
 
 export { Button, CategoryDot, cx, IconButton, Input } from "./ui-base";
-export { CurrencySelect, DateInput, IbanInput, PickSelect, Select, Textarea, type PickOption } from "./ui-fields";
+export { CurrencySelect, DateInput, IbanInput, PickSelect, Select, Textarea, useFloatingPanel, type PickOption } from "./ui-fields";
 export { usePresence, type PresenceState } from "./overlay";
 
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {

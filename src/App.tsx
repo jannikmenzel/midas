@@ -2,19 +2,21 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, type LucideIcon } from "lucide-react";
 import { api, errorMessage, type Settings } from "./lib/api";
-import { AppContext, dataChanged, type Route, type RouteParams, type Theme } from "./lib/nav";
-import { cx, ErrorNote, PrivacyToggle, Sheet } from "./components/ui";
+import { AppContext, dataChanged, useDataChanged, type Route, type RouteParams, type Theme } from "./lib/nav";
+import { cx, ErrorNote, PrivacyToggle, Sheet, useToast } from "./components/ui";
 import { isLang, lang, setLang, t } from "./lib/i18n";
 import { dismissSplash } from "./lib/splash";
 import { isMasked, usePrivacy } from "./lib/privacy";
-import { IS_MAC, isTouch, keys } from "./lib/platform";
+import { IS_MAC, isDesktop, isTouch, keys } from "./lib/platform";
 import { afterBack, navigateTo, startHistory } from "./lib/history";
 import { prefetch } from "./lib/hooks";
 import { afterFirstSync, useAutoSync } from "./lib/sync";
-import { laterQueries, startQueries } from "./lib/queries";
+import { laterQueries, startQueries, syncableBanks } from "./lib/queries";
 import { CommandPalette } from "./components/CommandPalette";
 import { LockScreen, PIN_CHANGED } from "./components/LockScreen";
 import { SyncConflict } from "./components/SyncConflict";
+import { BankSyncHost, requestAllBankSync, useBankAutoSync } from "./components/BankSync";
+import { SyncStatusDock } from "./components/SyncStatus";
 import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
 import Overview from "./pages/Overview";
 import Statistics from "./pages/Statistics";
@@ -88,6 +90,11 @@ export default function App() {
   const [splashGone, setSplashGone] = useState(false);
   const [, setMasked] = usePrivacy();
   const mainRef = useRef<HTMLElement>(null);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [canSync, setCanSync] = useState(false);
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const update = useUpdate();
   useInstalledNotice(update.current);
   const dark = theme === "dark" || (theme === "system" && systemDark);
@@ -107,6 +114,8 @@ export default function App() {
   }, [reloadSettings]);
 
   useAutoSync(reloadSettings);
+
+  useBankAutoSync(Boolean(settings) && locked === false);
 
   const quotesOn = Boolean(settings?.quotes_enabled);
   const quotesAsked = useRef(false);
@@ -146,6 +155,15 @@ export default function App() {
   const lockKnown = locked !== null;
 
   const ready = Boolean(settings);
+  const appVisible = Boolean(settings && warm && locked === false);
+  const checkSync = useCallback(() => {
+    if (!appVisible) return setCanSync(false);
+    syncableBanks()
+      .then((banks) => setCanSync(banks.length > 0))
+      .catch(() => setCanSync(false));
+  }, [appVisible]);
+  useEffect(checkSync, [checkSync]);
+  useDataChanged(checkSync);
   useEffect(() => {
     if (!ready) return;
     if (isTouch()) return setWarm(true);
@@ -157,6 +175,63 @@ export default function App() {
       live = false;
     };
   }, [ready]);
+
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!canSync || !main || route !== "overview") {
+      setPullDistance(0);
+      return;
+    }
+
+    let start: { x: number; y: number } | null = null;
+    let distance = 0;
+    const reset = () => {
+      start = null;
+      distance = 0;
+      setPullDistance(0);
+    };
+    const touchStart = (event: TouchEvent) => {
+      reset();
+      const target = event.target;
+      if (
+        isDesktop() ||
+        main.scrollTop > 0 ||
+        event.touches.length !== 1 ||
+        (target instanceof Element && target.closest("button, a, input, textarea, select, [role='button']"))
+      )
+        return;
+      start = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    };
+    const touchMove = (event: TouchEvent) => {
+      if (!start || main.scrollTop > 0 || event.touches.length !== 1) return;
+      const dx = event.touches[0].clientX - start.x;
+      const dy = event.touches[0].clientY - start.y;
+      if (Math.abs(dx) > Math.abs(dy)) return reset();
+      if (dy > 0) {
+        event.preventDefault();
+        distance = Math.min(dy, 88);
+        setPullDistance(distance);
+      } else {
+        distance = 0;
+        setPullDistance(0);
+      }
+    };
+    const touchEnd = () => {
+      const pulled = start !== null && distance >= 72;
+      reset();
+      if (pulled) requestAllBankSync().catch((e) => toastRef.current.error(errorMessage(e)));
+    };
+    main.addEventListener("touchstart", touchStart, { passive: true });
+    main.addEventListener("touchmove", touchMove, { passive: false });
+    main.addEventListener("touchend", touchEnd, { passive: true });
+    main.addEventListener("touchcancel", reset, { passive: true });
+    return () => {
+      main.removeEventListener("touchstart", touchStart);
+      main.removeEventListener("touchmove", touchMove);
+      main.removeEventListener("touchend", touchEnd);
+      main.removeEventListener("touchcancel", reset);
+    };
+  }, [canSync, route]);
 
   useEffect(() => {
     if ((!warm || !lockKnown) && !loadError) return;
@@ -289,7 +364,7 @@ export default function App() {
           </div>
         </header>
         <div className="flex min-h-0 flex-1">
-          <aside className="rail mb-2 ml-2 hidden w-[224px] shrink-0 flex-col overflow-hidden rounded-[10px] border md:flex">
+          <aside data-sync-rail className="rail mb-2 ml-2 hidden w-[224px] shrink-0 flex-col overflow-hidden rounded-[10px] border md:flex">
             <nav className="flex flex-1 flex-col gap-0.5 px-2 pt-2" aria-label={t("Main navigation")}>
               {RAIL.map((n) => (
                 <NavButton key={n.route} active={route === n.route} onClick={() => go(n.route)} icon={<n.icon className="size-4" />} label={n.label} />
@@ -304,8 +379,18 @@ export default function App() {
           <main
             ref={mainRef}
             onScroll={(e) => e.currentTarget.toggleAttribute("data-scrolled", e.currentTarget.scrollTop > 0)}
-            className="content min-h-0 min-w-0 flex-1 overflow-y-scroll"
+            className="content relative min-h-0 min-w-0 flex-1 overflow-y-scroll"
           >
+            {pullDistance > 0 && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center text-xs text-muted md:hidden"
+                style={{ transform: `translateY(${Math.min(pullDistance / 2, 36)}px)` }}
+              >
+                {pullDistance >= 72 ? t("Release to sync accounts") : t("Pull to sync accounts")}
+              </div>
+            )}
             <div key={visit} className="anim-page mx-auto w-full max-w-[1240px] px-4 pt-2 pb-28 md:px-6 md:py-6">
               {page}
             </div>
@@ -347,6 +432,8 @@ export default function App() {
       </div>
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <SyncConflict onDownloaded={reloadSettings} />
+      <BankSyncHost />
+      <SyncStatusDock />
       <Sheet open={adding} onClose={() => setAdding(false)} title={t("Add")}>
         <div className="flex flex-col gap-1">
           {ADD.map((a) => (
