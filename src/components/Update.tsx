@@ -126,8 +126,12 @@ export function UpdateHint({ update, onOpen, className }: { update: UpdateState;
   );
 }
 
-function inline(text: string) {
-  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? <strong key={i} className="font-semibold">{part}</strong> : part));
+export function inline(text: string) {
+  return text.split(/(\*\*.+?\*\*|`[^`]+`)/g).map((part, i) => {
+    if (i % 2 === 0) return part;
+    if (part.startsWith("`")) return <code key={i} className="rounded bg-subtle px-1 font-mono text-2xs">{part.slice(1, -1)}</code>;
+    return <strong key={i} className="font-semibold">{part.slice(2, -2)}</strong>;
+  });
 }
 
 export function UpdateNotes({ update }: { update: UpdateState }) {

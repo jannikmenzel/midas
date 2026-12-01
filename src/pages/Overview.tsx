@@ -8,7 +8,6 @@ import { translated } from "../lib/labels";
 import { useApp, useDataChanged } from "../lib/nav";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
-import { RowChevron } from "../components/RowChevron";
 import { Amount, AnimatedMoney, Button, Card, CategoryBadge, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Skeleton } from "../components/ui";
 
 function monthKey(d: Date) {
@@ -57,7 +56,6 @@ function SpendingCard() {
                   <span className="min-w-0 truncate">{i.name ? translated(i.name, i.builtin) : t("Uncategorized")}</span>
                   <span className="tabular shrink-0 text-xs text-muted">{Math.round((i.cents / Math.max(1, total)) * 100)} %</span>
                   <span className="tabular ml-auto shrink-0 pl-2 text-right">{money(i.cents)}</span>
-                  <RowChevron />
                 </span>
                 <span className="track relative h-1.5 rounded-full bg-line">
                   <span

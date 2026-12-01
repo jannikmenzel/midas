@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, LineChart, Plus, RefreshCw, Upload } from "lucide-react";
-import { api, errorMessage, type Holding, type Range, type Security, type Trade } from "../lib/api";
+import { api, errorMessage, type Holding, type Point, type Range, type Security, type Trade } from "../lib/api";
 import { date, money, relativeTime } from "../lib/format";
 import { useQuery } from "../lib/hooks";
 import { queries } from "../lib/queries";
@@ -11,7 +11,6 @@ import { percent, price, quantity } from "../lib/units";
 import { NetWorthChart, type Series } from "../components/NetWorthChart";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { SecuritySheet, TradeSheet, type SecurityTarget, type TradeTarget } from "../components/DepotSheets";
-import { RowChevron } from "../components/RowChevron";
 import { ImportDialog } from "../components/ImportDialog";
 import { Amount, AnimatedMoney, Button, Card, cx, Empty, PageHeader, Segmented, Skeleton, Tabs, useToast } from "../components/ui";
 
@@ -26,6 +25,12 @@ const RANGES: { value: Range; label: string }[] = [
 ];
 
 type Tab = "positions" | "orders";
+
+export function visibleHistory(points: Point[], series: Series): Point[] {
+  if (series !== "depot") return points;
+  const first = points.findIndex((p) => p.securities_cents !== 0 || p.invested_cents !== 0);
+  return first < 0 ? points : points.slice(first);
+}
 
 function Change({ cents, pct, className }: { cents: number; pct: number | null; className?: string }) {
   return (
@@ -216,8 +221,7 @@ function Positions({ onSecurity, onTrade, onImport }: { onSecurity: (s: Security
                   <li key={`${h.account_id}-${h.security_id}`}>
                     <button type="button" onClick={() => open(h)} className="group flex w-full items-center gap-3 px-4 py-2 text-left text-body hover:bg-subtle">
                       <span className="min-w-0 flex-1 truncate">{h.name}</span>
-                      <Change cents={h.realized_cents + h.dividends_cents} pct={null} />
-                      <RowChevron />
+                      <Change cents={h.realized_cents + h.dividends_cents} pct={null} className="text-right" />
                     </button>
                   </li>
                 ))}
@@ -254,8 +258,7 @@ function Orders({ onOpen }: { onOpen: (t: Trade) => void }) {
                       {tr.kind === "split" && ` · ${quantity(tr.quantity)} : 1`}
                     </span>
                   </span>
-                  {tr.kind !== "split" && <Amount cents={tr.kind === "buy" ? -cents : cents} className="text-body" />}
-                  <RowChevron />
+                  {tr.kind !== "split" && <Amount cents={tr.kind === "buy" ? -cents : cents} className="text-right text-body" />}
                 </button>
               </li>
             );
@@ -298,7 +301,7 @@ export default function Wealth() {
   useLayoutEffect(() => setPanelHeight(0), [tab]);
 
   const w = worth.data;
-  const points = history.data ?? [];
+  const points = visibleHistory(history.data ?? [], series);
   const pick = (i: number) => (series === "total" ? points[i]?.total_cents : points[i]?.securities_cents) ?? 0;
   const first = points.length ? pick(0) : 0;
   const last = points.length ? pick(points.length - 1) : 0;

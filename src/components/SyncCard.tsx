@@ -86,13 +86,13 @@ export function SyncCard() {
           </Field>
         </div>
         {error && <ErrorNote message={error} />}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
           {dirty && (
-            <Button variant="primary" loading={saving} onClick={save}>
+            <Button variant="primary" className="w-full sm:w-auto" loading={saving} onClick={save}>
               {t("Save")}
             </Button>
           )}
-          <Button loading={running} disabled={!info.configured || dirty} onClick={() => run("auto")}>
+          <Button className="w-full sm:w-auto" loading={running} disabled={!info.configured || dirty} onClick={() => run("auto")}>
             {t("Sync now")}
           </Button>
         </div>

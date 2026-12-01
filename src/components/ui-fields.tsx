@@ -3,6 +3,7 @@ import {
   Fragment,
   isValidElement,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -241,7 +242,9 @@ export interface PickOption {
   value: string;
   label: string;
   description?: string | null;
+  trailing?: string | null;
   color?: string | null;
+  icon?: ReactNode;
 }
 
 export function PickSelect({
@@ -251,6 +254,7 @@ export function PickSelect({
   placeholder,
   disabled,
   className,
+  icon,
   "aria-label": ariaLabel,
 }: {
   value: string;
@@ -259,6 +263,7 @@ export function PickSelect({
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  icon?: ReactNode;
   "aria-label"?: string;
 }) {
   const popover = useFloatingPanel(Math.min(360, options.length * 44 + 56), 280, ariaLabel ?? placeholder);
@@ -302,21 +307,40 @@ export function PickSelect({
   const own = (className ?? "").split(/\s+/).filter((c) => /^(h-|text-)/.test(c));
   const outer = (className ?? "").split(/\s+/).filter((c) => c && !own.includes(c)).join(" ");
   return (
-    <div ref={popover.anchor} className={cx("relative", fieldWidth(outer), outer)}>
-      <button
-        type="button"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        aria-haspopup="listbox"
-        aria-expanded={popover.open}
-        onClick={() => (popover.open ? popover.hide() : open())}
-        onKeyDown={onKey}
-        className={cx(FIELD, "flex w-full items-center gap-2 pr-8 text-left", !own.some((c) => c.startsWith("h-")) && "h-8 touch:h-11", popover.open && "border-muted", ...own)}
-      >
-        {selected?.color && <CategoryDot color={selected.color} />}
-        <span className={cx("truncate", !selected && "text-muted")}>{selected?.label ?? placeholder ?? ""}</span>
-      </button>
-      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted" />
+    <div ref={popover.anchor} className={cx("relative", !icon && fieldWidth(outer), outer)}>
+      {icon ? (
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={ariaLabel ?? placeholder}
+          title={selected ? `${ariaLabel ?? placeholder}: ${selected.label}` : (ariaLabel ?? placeholder)}
+          aria-haspopup="listbox"
+          aria-expanded={popover.open}
+          onClick={() => (popover.open ? popover.hide() : open())}
+          onKeyDown={onKey}
+          className={cx(
+            "inline-flex size-8 items-center justify-center rounded-md hover:bg-hover hover:text-fg touch:size-11 touch:rounded-lg",
+            popover.open ? "bg-hover text-fg" : "text-fg/70",
+          )}
+        >
+          {icon}
+        </button>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={ariaLabel}
+          aria-haspopup="listbox"
+          aria-expanded={popover.open}
+          onClick={() => (popover.open ? popover.hide() : open())}
+          onKeyDown={onKey}
+          className={cx(FIELD, "flex w-full items-center gap-2 pr-8 text-left", !own.some((c) => c.startsWith("h-")) && "h-8 touch:h-11", popover.open && "border-muted", ...own)}
+        >
+          {selected?.color && <CategoryDot color={selected.color} />}
+          <span className={cx("truncate", !selected && "text-muted")}>{selected?.label ?? placeholder ?? ""}</span>
+        </button>
+      )}
+      {!icon && <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted" />}
       {popover.panel(
         <>
           {filter && (
@@ -346,10 +370,12 @@ export function PickSelect({
                   className={cx("flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left touch:min-h-12 touch:gap-3 touch:rounded-lg touch:px-3", i === active && !popover.compact && "bg-subtle", popover.compact && "active:bg-subtle")}
                 >
                   {o.color !== undefined && <CategoryDot color={o.color} className="size-2.5" />}
+                  {o.icon}
                   <span className="min-w-0 flex-1">
                     <span className={cx("block truncate text-body", o.value === value && "font-medium")}>{o.label}</span>
                     {o.description && <span className="block truncate text-xs text-muted">{o.description}</span>}
                   </span>
+                  {o.trailing && <span className="tabular ml-auto shrink-0 text-xs text-muted">{o.trailing}</span>}
                   {o.value === value && <Check className="size-4 shrink-0 text-fg" />}
                 </button>
               </li>
@@ -376,8 +402,25 @@ export function IbanInput({ value, onChange, ...rest }: Omit<InputHTMLAttributes
   return <Input {...rest} value={iban(value)} onChange={change} autoCapitalize="characters" autoComplete="off" spellCheck={false} />;
 }
 
-export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={cx(FIELD, fieldWidth(className), "min-h-[72px] py-1.5 leading-relaxed", className)} {...rest} />;
+function fit(el: HTMLTextAreaElement) {
+  if (!el.scrollHeight) return;
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+}
+
+export function Textarea({ className, value, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) fit(ref.current);
+  }, [value]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => fit(el));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return <textarea ref={ref} rows={2} className={cx(FIELD, fieldWidth(className), "resize-none overflow-hidden py-1.5 leading-relaxed", className)} value={value} {...rest} />;
 }
 
 function textOf(node: ReactNode): string {

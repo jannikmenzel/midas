@@ -17,6 +17,7 @@ export const queries = {
   accounts: () => ({ key: "accounts", fn: () => api.listAccounts() }),
   categories: () => ({ key: "categories", fn: () => api.listCategories() }),
   rules: () => ({ key: "rules", fn: () => api.listRules() }),
+  imports: () => ({ key: "imports", fn: () => api.listImports() }),
   netWorth: () => ({ key: "net_worth", fn: () => api.netWorth() }),
   history: (range: Range) => ({ key: `net_worth_history:${range}`, fn: () => api.netWorthHistory(range) }),
   portfolio: () => ({ key: "portfolio", fn: () => api.portfolio() }),
@@ -61,4 +62,5 @@ export const laterQueries = () => [
   queries.trades(),
   queries.history("1y"),
   queries.rules(),
+  queries.imports(),
 ];

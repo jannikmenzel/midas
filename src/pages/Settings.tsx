@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Plus, Wand2 } from "lucide-react";
-import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type McpAccess, type McpSetup, type Rule, type RuleInput } from "../lib/api";
-import { centsToInput, iban, money, parseMoney } from "../lib/format";
+import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type ImportLogEntry, type McpAccess, type McpSetup, type Rule, type RuleInput } from "../lib/api";
+import { centsToInput, iban, money, parseMoney, relativeTime } from "../lib/format";
 import { useAsync, useQuery } from "../lib/hooks";
 import { queries, type Query } from "../lib/queries";
 import { LANGUAGES, lang, t } from "../lib/i18n";
@@ -10,7 +10,6 @@ import { ACCOUNT_KINDS, categoryName, categoryOptions, COLORS } from "../lib/lab
 import { dataChanged, notifyUpdateChecked, useApp, useDataChanged, type Theme } from "../lib/nav";
 import { AccountSheet, ColorPicker, type AccountTarget } from "../components/AccountSheet";
 import { DeleteButton } from "../components/DeleteButton";
-import { RowChevron } from "../components/RowChevron";
 import { UpdateNotes, useUpdate } from "../components/Update";
 import { SyncCard } from "../components/SyncCard";
 import { BIOMETRICS, PIN_CHANGED, PIN_LENGTH, PinInput, PinScreen, usePinCooldown } from "../components/LockScreen";
@@ -181,14 +180,14 @@ function AppLockCard() {
             <span className="text-body">{t("Lock with PIN")}</span>
             <span className="text-xs text-muted">{t("A forgotten PIN cannot be reset. Keep it somewhere safe.")}</span>
           </span>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
             {enabled ? (
               <>
-                <Button onClick={() => setMode("change")}>{t("Change PIN")}</Button>
-                <Button onClick={() => setMode("off")}>{t("Turn off")}</Button>
+                <Button className="w-full sm:w-auto" onClick={() => setMode("change")}>{t("Change PIN")}</Button>
+                <Button className="w-full sm:w-auto" onClick={() => setMode("off")}>{t("Turn off")}</Button>
               </>
             ) : (
-              <Button variant="primary" onClick={() => setMode("set")} disabled={status.loading}>
+              <Button variant="primary" className="w-full sm:w-auto" onClick={() => setMode("set")} disabled={status.loading}>
                 {t("Set PIN")}
               </Button>
             )}
@@ -237,7 +236,7 @@ function UpdatesCard({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; 
           desktopHint
         />
         <div>
-          <Button loading={checking} onClick={check}>
+          <Button className="w-full sm:w-auto" loading={checking} onClick={check}>
             {t("Check now")}
           </Button>
         </div>
@@ -289,7 +288,7 @@ function McpCard() {
           <>
             <Section title="Claude Desktop">
               <div className="flex flex-wrap items-center gap-3">
-                <Button variant={s.desktop_configured ? undefined : "primary"} loading={installing} disabled={!s.server_exists} onClick={install}>
+                <Button variant={s.desktop_configured ? undefined : "primary"} className="w-full sm:w-auto" loading={installing} disabled={!s.server_exists} onClick={install}>
                   {s.desktop_configured ? t("Add again") : t("Add to Claude Desktop")}
                 </Button>
                 {s.desktop_configured ? <Badge tone="pos">{t("Configured")}</Badge> : <Badge>{t("Not configured")}</Badge>}
@@ -351,25 +350,50 @@ function CopyBlock({ text }: { text: string }) {
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <div className="flex items-start gap-2">
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
       <pre className="min-w-0 flex-1 overflow-x-auto rounded-md bg-subtle px-2.5 py-2 text-xs" data-selectable>
         {text}
       </pre>
-      <Button icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} onClick={copy}>
+      <Button className="w-full sm:w-auto" icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />} onClick={copy}>
         {copied ? t("Copied") : t("Copy")}
       </Button>
     </div>
   );
 }
 
+function ImportLogRow({ log }: { log: ImportLogEntry }) {
+  const toast = useToast();
+  const rollback = async () => {
+    try {
+      await api.rollbackImport(log.id);
+      dataChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <li className="flex items-center gap-3 py-2.5">
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body font-medium">{log.file_name || (log.source === "broker" ? t("Broker CSV") : t("Bank CSV"))}</span>
+        <span className="block truncate text-xs text-muted">
+          {log.account_name} · {relativeTime(log.created_at)} · {t("{n} imported", { n: log.imported })}
+          {log.duplicates > 0 && ` · ${t("{n} duplicates", { n: log.duplicates })}`}
+        </span>
+      </span>
+      <DeleteButton size="sm" label={t("Undo import")} onConfirm={rollback} />
+    </li>
+  );
+}
+
 function Accounts() {
   const accounts = useData(queries.accounts());
+  const imports = useData(queries.imports());
   const [sheet, setSheet] = useState<AccountTarget>(null);
   const list = accounts.data ?? [];
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
-        <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setSheet({ kind: "checking" })}>
+        <Button variant="primary" icon={<Plus className="size-3.5" />} className="w-full sm:w-auto" onClick={() => setSheet({ kind: "checking" })}>
           {t("Add account")}
         </Button>
       </div>
@@ -387,15 +411,27 @@ function Accounts() {
                       {a.name}
                       {a.archived && <Badge>{t("Archived")}</Badge>}
                     </span>
-                    <span className="block truncate text-xs text-muted">{[ACCOUNT_KINDS[a.kind], a.institution, a.iban && iban(a.iban)].filter(Boolean).join(" · ")}</span>
+                    <span className="block truncate text-xs text-muted">{[ACCOUNT_KINDS[a.kind], a.institution].filter(Boolean).join(" · ")}</span>
                   </span>
-                  <Amount cents={a.balance_cents} currency={a.currency} signed={false} className="text-body" />
-                  <RowChevron />
+                  <Amount cents={a.balance_cents} currency={a.currency} signed={false} className="text-right text-body" />
                 </button>
               </li>
             ))}
           </ul>
         )}
+      </Card>
+      <Card title={t("Import log")}>
+        <div className="flex flex-col gap-4 p-4">
+          {imports.data === null ? null : imports.data.length ? (
+            <ul className="divide-y divide-line">
+              {imports.data.map((log) => (
+                <ImportLogRow key={log.id} log={log} />
+              ))}
+            </ul>
+          ) : (
+            <Empty title={t("No imports yet")} />
+          )}
+        </div>
       </Card>
       <AccountSheet target={sheet} onClose={() => setSheet(null)} />
     </div>
@@ -491,8 +527,8 @@ function Categories() {
       <div className="flex justify-end">
         <Button
           variant="primary"
-          size="sm"
           icon={<Plus className="size-3.5" />}
+          className="w-full sm:w-auto"
           onClick={() =>
             setEdit({
               name: "",
@@ -528,8 +564,7 @@ function Categories() {
                   >
                     <CategoryDot color={c.color} className="size-2.5" />
                     <span className={c.parent_id ? "flex-1" : "flex-1 font-medium"}>{categoryName(c)}</span>
-                    {c.transaction_count > 0 && <span className="tabular text-xs text-muted">{c.transaction_count}</span>}
-                    <RowChevron />
+                    {c.transaction_count > 0 && <span className="tabular text-right text-xs text-muted">{c.transaction_count}</span>}
                   </button>
                 </li>
               ))}
@@ -552,8 +587,8 @@ function emptyRule(): RuleInput {
     direction: "out",
     min_cents: null,
     max_cents: null,
+    set_name: null,
     set_category_id: null,
-    set_contract_id: null,
   };
 }
 
@@ -626,10 +661,10 @@ function RuleDialog({ target, categories, accounts, onClose }: { target: RuleInp
       <Field label={t("Name")}>
         <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder={full.name} />
       </Field>
-      <Section title={t("When")}>
+      <Section title={t("When")} framed>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label={t("Recipient contains")}>
-            <Input value={form.match_counterparty ?? ""} onChange={(e) => set("match_counterparty", e.target.value || null)} placeholder="REWE" />
+            <Input value={form.match_counterparty ?? ""} onChange={(e) => set("match_counterparty", e.target.value || null)} />
           </Field>
           <Field label={t("Purpose contains")}>
             <Input value={form.match_purpose ?? ""} onChange={(e) => set("match_purpose", e.target.value || null)} />
@@ -672,8 +707,11 @@ function RuleDialog({ target, categories, accounts, onClose }: { target: RuleInp
           </div>
         </div>
       </Section>
-      <Section title={t("Then")}>
+      <Section title={t("Then")} framed>
         <div className="grid grid-cols-1 gap-3">
+          <Field label={t("Set name")}>
+            <Input value={form.set_name ?? ""} onChange={(e) => set("set_name", e.target.value || null)} placeholder={t("Keep")} />
+          </Field>
           <Field label={t("Set category")}>
             <PickSelect value={form.set_category_id ?? ""} onChange={(v) => set("set_category_id", v || null)} options={categoryOptions(categories, undefined, t("Keep"))} />
           </Field>
@@ -693,12 +731,15 @@ function Rules() {
   const categories = useData(queries.categories());
   const accounts = useData(queries.accounts());
   const [edit, setEdit] = useState<RuleInput | null>(null);
-  const list = rules.data ?? [];
+  const [query, setQuery] = useState("");
+  const all = rules.data ?? [];
+  const needle = query.trim().toLowerCase();
+  const list = all.filter((r) => !needle || [r.name, r.match_counterparty, r.match_purpose, r.set_name].some((v) => v?.toLowerCase().includes(needle)));
   const cats = new Map((categories.data ?? []).map((c) => [c.id, c]));
   const applyAll = async () => {
     try {
       const n = await api.applyRules();
-      toast.success(t("{n} transactions updated", { n }));
+      toast.success(n === 1 ? t("1 transaction updated") : t("{n} transactions updated", { n }));
       dataChanged();
     } catch (e) {
       toast.error(errorMessage(e));
@@ -716,37 +757,41 @@ function Rules() {
       .join(", ");
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-body text-muted">{t("Rules sort new and imported transactions automatically. Categories you set by hand are kept.")}</p>
-        <div className="flex gap-2">
-          <Button size="sm" icon={<Wand2 className="size-3.5" />} onClick={applyAll} disabled={!list.length}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Search…")} className="w-full sm:w-auto sm:flex-1" />
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <Button className="shrink-0" icon={<Wand2 className="size-3.5" />} onClick={applyAll} disabled={!all.length}>
             {t("Apply to all")}
           </Button>
-          <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => setEdit(emptyRule())}>
+          <Button variant="primary" className="shrink-0" icon={<Plus className="size-3.5" />} onClick={() => setEdit(emptyRule())}>
             {t("New rule")}
           </Button>
         </div>
       </div>
       <Card>
-        {list.length === 0 ? (
-          <Empty title={t("No rules yet")} text={t("Create one here.")} />
+        {all.length === 0 ? (
+          <Empty title={t("No rules yet")} text={t("Create one here, or sort new bookings in the review after an import.")} />
+        ) : list.length === 0 ? (
+          <Empty title={t("No results")} />
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-line border-b border-line last:border-0">
             {list.map((r) => {
               const cat = r.set_category_id ? cats.get(r.set_category_id) : undefined;
+              const info = [describe(r), r.set_name && t('name "{name}"', { name: r.set_name })].filter(Boolean);
               return (
                 <li key={r.id}>
                   <button
                     type="button"
                     onClick={() => setEdit(r)}
-                    className="group flex w-full items-center gap-3 px-4 py-2.5 text-left text-body hover:bg-subtle"
+                    className="group flex w-full items-center gap-3 px-4 py-2.5 text-left text-body hover:bg-subtle touch:py-3.5"
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2 font-medium">
-                        {r.name}
+                      <span className="flex min-w-0 items-center gap-2 font-medium">
+                        <span className="truncate">{r.name}</span>
+                        <span className="shrink-0 font-normal text-muted">({r.matches})</span>
                         {!r.enabled && <Badge>{t("Off")}</Badge>}
                       </span>
-                      <span className="block truncate text-xs text-muted">{describe(r)}</span>
+                      <span className="block truncate text-xs text-muted">{info.join(" · ")}</span>
                     </span>
                     <span className="flex flex-wrap justify-end gap-1">
                       {cat && (
@@ -756,7 +801,6 @@ function Rules() {
                         </Badge>
                       )}
                     </span>
-                    <RowChevron />
                   </button>
                 </li>
               );

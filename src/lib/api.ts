@@ -114,6 +114,10 @@ export interface CategoryInput {
   color: string;
 }
 
+export type CategorySource = "manual" | "transfer" | "rule" | "contract" | "merchant" | "keyword";
+
+export type RuleOrigin = "manual" | "review" | "rename" | "learned";
+
 export interface Transaction {
   id: string;
   account_id: string;
@@ -132,14 +136,25 @@ export interface Transaction {
   category_color: string | null;
   category_builtin: boolean;
   category_kind: CategoryKind | null;
+  category_source: CategorySource | null;
+  category_locked: boolean;
+  rule_id: string | null;
+  rule_name: string | null;
+  name: string | null;
   contract_id: string | null;
   contract_name: string | null;
+  contract_locked: boolean;
   transfer_peer_id: string | null;
+  refund_peer_id: string | null;
   transfer_account_id: string | null;
   transfer_account_name: string | null;
   status: "booked" | "pending";
   source: string;
   learned: number;
+}
+
+export function canResetTransaction(tx: Transaction): boolean {
+  return tx.category_locked || tx.contract_locked || tx.category_source === "manual";
 }
 
 export interface TransactionInput {
@@ -176,6 +191,7 @@ export interface TransactionFilter {
 export interface TransactionPage {
   items: Transaction[];
   total_count: number;
+  excluded_count: number;
   income_cents: number;
   expense_cents: number;
 }
@@ -230,8 +246,10 @@ export interface Rule {
   direction: "any" | "in" | "out";
   min_cents: number | null;
   max_cents: number | null;
+  set_name: string | null;
   set_category_id: string | null;
-  set_contract_id: string | null;
+  origin: RuleOrigin;
+  matches: number;
 }
 
 export interface RuleInput {
@@ -245,8 +263,8 @@ export interface RuleInput {
   direction: "any" | "in" | "out";
   min_cents: number | null;
   max_cents: number | null;
+  set_name: string | null;
   set_category_id: string | null;
-  set_contract_id: string | null;
 }
 
 export type CsvMapping = {
@@ -265,6 +283,8 @@ export type CsvMapping = {
   status_col: number | null;
   code_col: number | null;
   related_col: number | null;
+  creditor_col: number | null;
+  mandate_col: number | null;
 };
 
 export interface CsvPreview {
@@ -297,7 +317,9 @@ export interface DraftRow {
   amount_cents: number;
   counterparty: string | null;
   purpose: string | null;
+  display_name: string | null;
   category_id: string | null;
+  category_source: string | null;
   duplicate: boolean;
 }
 
@@ -338,6 +360,49 @@ export interface ImportResult {
   transfers: number;
   other_currency: number;
   balance: BalanceCheck | null;
+  to_review: number;
+}
+
+export interface ImportLogEntry {
+  id: string;
+  account_id: string;
+  account_name: string;
+  source: string;
+  file_name: string | null;
+  created_at: string;
+  imported: number;
+  duplicates: number;
+}
+
+export interface ReviewSample {
+  date: string;
+  amount_cents: number;
+  counterparty: string | null;
+  purpose: string | null;
+}
+
+export interface ReviewCard {
+  key: string;
+  name: string;
+  pattern: string;
+  direction: "in" | "out";
+  count: number;
+  total_cents: number;
+  avg_cents: number;
+  category_id: string | null;
+  suggestions: string[];
+  samples: ReviewSample[];
+  purpose?: string | null;
+  ids: string[];
+}
+
+export interface ReviewDecision {
+  name: string;
+  direction: "in" | "out";
+  new_name: string | null;
+  category_id: string | null;
+  purpose?: string | null;
+  ids: string[];
 }
 
 export type Frequency = "weekly" | "biweekly" | "monthly" | "quarterly" | "half_yearly" | "yearly" | "custom";
@@ -354,6 +419,7 @@ export interface Contract {
   account_id: string | null;
   account_name: string | null;
   amount_cents: number;
+  variable: boolean;
   currency: string;
   frequency: Frequency;
   interval_days: number | null;
@@ -596,6 +662,8 @@ export const api = {
   listTransactions: (filter: TransactionFilter) => invoke<TransactionPage>("list_transactions", { filter }),
   getTransaction: (id: string) => invoke<Transaction>("get_transaction", { id }),
   saveTransaction: (input: TransactionInput) => invoke<Transaction>("save_transaction", { input }),
+  resetTransaction: (id: string) => invoke<void>("reset_transaction", { id }),
+  resetTransactions: (ids: string[]) => invoke<number>("reset_transactions", { ids }),
   deleteTransactions: (ids: string[]) => invoke<number>("delete_transactions", { ids }),
   bulkEdit: (edit: BulkEdit) => invoke<number>("bulk_edit", { edit }),
   spendingByCategory: (from: string, to: string) => invoke<CategorySpend[]>("spending_by_category", { from, to }),
@@ -617,6 +685,14 @@ export const api = {
   tradeCsvDraft: (accountId: string, bytes: number[], mapping: TradeMapping) => invoke<TradeDraft>("trade_csv_draft", { accountId, bytes, mapping }),
   tradeCsvPreview: (bytes: number[]) => invoke<TradePreview>("trade_csv_preview", { bytes }),
   tradeCsvImport: (accountId: string, bytes: number[], mapping: TradeMapping) => invoke<ImportResult>("trade_csv_import", { accountId, bytes, mapping }),
+  listImports: () => invoke<ImportLogEntry[]>("list_imports"),
+  rollbackImport: (id: string) => invoke<number>("rollback_import", { id }),
+
+  reviewQueue: () => invoke<ReviewCard[]>("review_queue"),
+  reviewCount: () => invoke<number>("review_count"),
+  reviewDecide: (decision: ReviewDecision) => invoke<number>("review_decide", { decision }),
+  linkRefunds: (first: string, second: string) => invoke<void>("link_refunds", { first, second }),
+  unlinkRefund: (id: string) => invoke<void>("unlink_refund", { id }),
 
   listContracts: () => invoke<Contract[]>("list_contracts"),
   saveContract: (input: ContractInput) => invoke<string>("save_contract", { input }),
@@ -626,6 +702,7 @@ export const api = {
   dismissPriceChange: (id: string) => invoke<void>("dismiss_price_change", { id }),
   contractSuggestions: () => invoke<Suggestion[]>("contract_suggestions"),
   dismissSuggestion: (key: string) => invoke<void>("dismiss_suggestion", { key }),
+  clearDismissedSuggestions: () => invoke<void>("clear_dismissed_suggestions"),
 
   listSecurities: () => invoke<Security[]>("list_securities"),
   saveSecurity: (input: SecurityInput) => invoke<string>("save_security", { input }),

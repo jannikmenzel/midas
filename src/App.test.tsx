@@ -38,7 +38,7 @@ beforeEach(() => {
     list_accounts: [],
     net_worth: { total_cents: 0, assets_cents: 0, liabilities_cents: 0, securities_cents: 0, invested_cents: 0, groups: [], accounts: [] },
     net_worth_history: [],
-    list_transactions: { items: [], total_count: 0, income_cents: 0, expense_cents: 0 },
+    list_transactions: { items: [], total_count: 0, excluded_count: 0, income_cents: 0, expense_cents: 0 },
     spending_by_category: [],
     cashflow: [],
     contract_overview: { monthly_cost_cents: 0, monthly_income_cents: 0, active_count: 0, upcoming: [] },
@@ -135,7 +135,7 @@ test("contract price changes can be dismissed and payments opened, added and unl
   };
   data.list_accounts = [account];
   data.list_contracts = [{ ...contract, price_change_cents: -100 }];
-  data.list_transactions = { items: [payment], total_count: 1, income_cents: 0, expense_cents: 1999 };
+  data.list_transactions = { items: [payment], total_count: 1, excluded_count: 0, income_cents: 0, expense_cents: 1999 };
   renderApp();
   const nav = (await screen.findAllByRole("navigation", { name: "Main navigation" }))[0];
   fireEvent.click(within(nav).getByRole("button", { name: /Contracts/ }));

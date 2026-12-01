@@ -35,9 +35,9 @@ export function Field({ label, hint, children, className }: { label: string; hin
   );
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children, framed }: { title: string; children: ReactNode; framed?: boolean }) {
   return (
-    <section className="flex flex-col gap-3">
+    <section className={cx("flex flex-col gap-3", framed && "rounded-lg border border-line p-3")}>
       <h3 className="text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
       {children}
     </section>

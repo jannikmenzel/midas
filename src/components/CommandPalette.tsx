@@ -96,8 +96,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             ...transactions.map((tx) => ({
               id: `t-${tx.id}`,
               group: t("Transactions"),
-              title: tx.counterparty || tx.purpose || t("Transaction"),
-              subtitle: tx.counterparty ? tx.purpose : null,
+              title: tx.name || tx.counterparty || tx.purpose || t("Transaction"),
+              subtitle: tx.name || tx.counterparty ? tx.purpose : null,
               meta: money(tx.amount_cents, tx.currency),
               note: date(tx.date),
               icon: <ArrowLeftRight className="size-4" />,

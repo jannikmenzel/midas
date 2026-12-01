@@ -40,7 +40,7 @@ const ADD: { label: string; icon: LucideIcon; params: RouteParams }[] = [
   { label: t("Import bank statement"), icon: Upload, params: { import: "1" } },
 ];
 
-const ONE_SHOT = new Set(["new", "import", "open"]);
+const ONE_SHOT = new Set(["new", "import", "open", "draft", "review"]);
 
 const lasting = (params: RouteParams): RouteParams => Object.fromEntries(Object.entries(params).filter(([k]) => !ONE_SHOT.has(k)));
 

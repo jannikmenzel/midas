@@ -31,7 +31,7 @@ export function money(cents: number | null | undefined, currency = "EUR", opts: 
 
 export function parseMoney(input: string): number | null {
   const s = input.replace(/[^\d.,-]/g, "");
-  if (!/\d/.test(s)) return null;
+  if (!/\d/.test(s) || /[.,]{2}/.test(s)) return null;
   const lastComma = s.lastIndexOf(",");
   const lastDot = s.lastIndexOf(".");
   let normalized = s;

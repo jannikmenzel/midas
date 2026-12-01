@@ -13,16 +13,18 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], key?: string)
   const reload = useCallback(() => {
     const id = ++seq.current;
     setLoading(true);
-    fn()
+    return fn()
       .then((d) => {
         if (key) cache.set(key, d);
         if (id === seq.current) {
           setData(d);
           setError(null);
         }
+        return d;
       })
       .catch((e) => {
         if (id === seq.current) setError(errorMessage(e));
+        return undefined;
       })
       .finally(() => {
         if (id === seq.current) setLoading(false);
