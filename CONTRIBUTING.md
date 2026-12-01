@@ -44,6 +44,8 @@ scripts/third_party_notices.sh
 - The database schema lives in `src-tauri/migrations/`. Every schema change goes into a new file named after the version that ships it and is registered in `ALL` in `src-tauri/src/migrations.rs`.
 - Backend commands are registered in `src-tauri/src/commands.rs`. Each entry there becomes both a Tauri command and an MCP tool.
 - `scripts/demo-data.mjs` fills a data folder with fictional data for screenshots.
+- The merchant list, keywords and column words for imports are CSV files in `src-tauri/data/`, see its README. `cargo test` checks them.
+- Names, categories and their source are derived from the raw bank data by `decide` in `src-tauri/src/rules.rs`. When that logic changes, raise `PIPELINE_VERSION` there, so existing databases are recomputed once on the next start.
 
 To run the MCP server from source against a separate data folder:
 

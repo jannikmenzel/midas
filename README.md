@@ -21,12 +21,12 @@ Midas keeps track of your accounts, spending, contracts and investments without 
 | Area | What it covers |
 | --- | --- |
 | Overview | Net worth, income and spending this month compared to last month, spending by category, cash flow, contract payments due in the next 30 days |
-| Statistics | Average income and spending per month, savings rate, how much each month varies, spending and income by category, biggest payees and payers. Over 6 or 12 months, a calendar year or all time, counting full months only |
+| Statistics | Average income and spending per month, savings rate, how much each month varies, spending and income by category, biggest payees and payers. Over 1, 3, 6 or 12 months, a custom range or all time, counting full months only |
 | Transactions | All accounts in one list, search and filters by period, account, category and type, transfers between your own accounts, pending bookings, bulk category changes |
-| Import | CSV exports from banks, PayPal and brokers with automatic column detection, a preview with categories, duplicate detection and a balance check |
+| Import | CSV exports from banks, PayPal and brokers with automatic column detection, a preview with categories, duplicate detection, a balance check and a backup before every import |
 | Categories | Built-in categories with subcategories, your own categories, rules by recipient, purpose, IBAN, account or amount |
-| Automatic sorting | A built-in list of common merchants and keywords sorts new bookings on import. When you change a category, Midas applies it to all other and future bookings from the same recipient |
-| Contracts | Fixed costs and regular income, minimum terms, notice periods and the last day to cancel, price changes, monthly totals. Recurring payments are detected. Clear cases become contracts on import, the rest show up as suggestions |
+| Automatic sorting | Clean names instead of raw bank text, a built-in list of common merchants and keywords, review cards for everything Midas is unsure about. Every decision and every changed category becomes a visible rule |
+| Contracts | Fixed costs and regular income, minimum terms, notice periods and the last day to cancel, price changes, monthly totals. Payments are matched by a weighted score of name, purpose, amount, timing and recipient. Clear cases become contracts on import, the rest show up as suggestions |
 | Wealth | Net worth history, depot with positions, average cost, realised and unrealised gains, dividends and splits, order history, order import from broker exports, manual valuations for property, vehicles, loans and other assets |
 | Prices | Manual prices per security, or price updates from Yahoo Finance on request (off by default) |
 | Other | App lock with PIN, Touch ID or fingerprint, sync between devices through a WebDAV folder on your own NAS, MCP server for Claude and other AI assistants, ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
@@ -72,6 +72,10 @@ Export your transactions from online banking or the order history from your brok
 - Bookings that are already in the account are recognised, whatever source they came from. Pending bookings, rows in another currency and PayPal holds are left out.
 - If the file has a balance column, Midas compares it with the account and warns about a difference.
 - Transfers between your own accounts are linked, and recurring payments are matched to their contracts.
+- Bookings Midas is unsure about end up in **To review** as cards, one per merchant. Swipe right or press → to apply the suggestion, left or ← for later, and rename the merchant on the card. Each decision becomes a rule under **Settings / Rules**, where you can see, change or delete everything Midas has learned.
+- Before every import Midas saves a copy of the database in `backups/` in the data folder and keeps the last five.
+
+The lists of known merchants, keywords and column names are in [`src-tauri/data/`](src-tauri/data/README.md) and can be extended there.
 
 ## MCP server
 

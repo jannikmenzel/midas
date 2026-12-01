@@ -6,28 +6,40 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
-- App lock with a 5-digit PIN under Settings / General / App lock, as in Midnight. Unlock with Touch ID on a Mac or with fingerprint or face on Android, where Midas locks again after 30 seconds in the background. The PIN stays on the device and is not synced
-- Transfers between your own accounts are linked on import, so money moved to PayPal or the depot no longer counts as income and expense
-- The import checks the balance column of the file against the account and warns about a difference
-- New import columns for currency and balance
-- Search transactions by date: a day, a month or a year in the search field filters the list, for example "11.2024" or "Rewe November 2024"
-- On phones a scrubber with the month appears while scrolling the transactions and jumps to the month it is dragged to
-- The savings rate in the statistics also shows the average amount saved per month
+- App lock with a 5-digit PIN and biometrics where available (Touch ID on macOS, fingerprint or face on Android)
+- Clean booking names and review cards. Decisions with a name or purpose become rules under Settings / Rules. Nameless cards only change their own bookings
+- Rules can set a name, can be searched and show match counts
+- Import checks the balance, reads currency and balance columns, links transfers between own accounts and stores creditor and mandate data
+- Refunds are linked to their payment and count neither as income nor as a contract payment
+- Contracts without a fixed amount take the amount of their latest payment
+- Contracts can be grouped by frequency, and a booking can start a new contract
+- Merchant, keyword and column lists are CSV files in `src-tauri/data/`
+- Date search in transactions and a month scrubber on phones
+- Statistics show the average amount saved per month
+- Import log in Settings / Accounts with rollback of a single import. Imports, rollbacks and database updates save a backup in `backups/`
 
 ### Changed
 
-- Contract rows are tinted with their category colour like transactions
+- Contract rows are tinted with their category colour
+- Bookings are matched to contracts with a weighted score of name, purpose, amount, timing, recipient account, mandate and account. A booking belongs to a contract at 90 % certainty, and no single difference rules it out. Each contract adapts the weights to its current payments, so cent-exact payments make the amount count more
+- Contract suggestions group bookings with the same score
+- More specific rules override name-only rules
+- Statistics and contract suggestions use clean booking names
+- Statistics show all time or a custom range, with shortcuts for the last 1, 3, 6 or 12 months
+- Savings bookings appear in the transaction list without the transfer filter, but stay out of income and spending totals
+- Daily totals in the transaction list leave out transfers
 
 ### Fixed
 
-- Rows in another currency are no longer booked as euros
-- PayPal imports use the net amount after fees and leave out holds and their release
-- The Sparkasse CAMT export takes the amount from "Betrag" instead of "Lastschrift Ursprungsbetrag"
-- Pending bookings are left out until they are booked
-- Contracts only take payments near their amount, so an Amazon subscription no longer collects every Amazon purchase
-- Contract names match regardless of case, umlauts and spaces, and also in the purpose
-- Importing again no longer creates a second contract next to an existing one that lost its payments
-- The transaction list loads past 1,000 bookings instead of flickering at the end
+- Foreign-currency rows are no longer booked as euros, and PayPal holds stay out until the money arrives
+- Sparkasse CAMT imports use the Betrag column instead of Lastschrift Ursprungsbetrag
+- Pending bookings stay out until they are booked
+- A booking goes to the contract that matches it most specifically, so a Prime payment named in the purpose goes to the Prime contract and not to a general Amazon one
+- Contract names match regardless of case, umlauts and spaces
+- Reimport no longer duplicates a contract that lost its payments
+- The transaction list loads past 1,000 bookings
+- Refunds no longer inflate income totals or alter contract payment history
+- Refunds and contracts are matched to the same account, and contracts use the account currency
 
 ## [0.4.0] - 2026-11-27
 
