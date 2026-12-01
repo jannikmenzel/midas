@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { CalendarDays, X } from "lucide-react";
 import type { CounterpartyFlow } from "../lib/api";
 import { isoDate, money, monthLabel } from "../lib/format";
 import { useQuery } from "../lib/hooks";
@@ -6,10 +7,9 @@ import { queries } from "../lib/queries";
 import { t } from "../lib/i18n";
 import { translated } from "../lib/labels";
 import { useApp, useDataChanged } from "../lib/nav";
-import { categoryStats, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread, type StatsRange } from "../lib/stats";
+import { categoryStats, lastMonths, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread } from "../lib/stats";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
-import { RowChevron } from "../components/RowChevron";
-import { Button, Card, CategoryDot, Dialog, Empty, Field, Kpi, PageHeader, Placeholder, Segmented, Select, Skeleton } from "../components/ui";
+import { Button, Card, CategoryDot, Dialog, Empty, Field, IconButton, Kpi, PageHeader, Placeholder, Select, Skeleton } from "../components/ui";
 
 type Period = { from: string; to: string };
 
@@ -41,6 +41,13 @@ function RangeDialog({ open, initial, months, onApply, onClose }: { open: boolea
         </>
       }
     >
+      <div className="grid grid-cols-4 gap-2">
+        {[1, 3, 6, 12].map((n) => (
+          <Button key={n} onClick={() => onApply(lastMonths(n, new Date()))}>
+            {t("{n} mo.", { n })}
+          </Button>
+        ))}
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("From")}>
           <Select value={draft.from} onChange={(e) => setDraft({ from: e.target.value, to: draft.to < e.target.value ? e.target.value : draft.to })}>
@@ -121,7 +128,6 @@ function CategoryCard({ title, items, side, period }: { title: string; items: Ca
                   <span className="min-w-0 truncate">{i.name ? translated(i.name, i.builtin) : t("Uncategorized")}</span>
                   <span className="tabular shrink-0 text-xs text-muted">{pct(i.share)}</span>
                   <span className="tabular ml-auto shrink-0 pl-2 text-right">{cents(i.avg)}</span>
-                  <RowChevron />
                 </span>
                 <span className="flex items-center gap-3">
                   <span className="track relative h-1.5 flex-1 rounded-full bg-line">
@@ -168,7 +174,6 @@ function CounterpartyCard({ title, items, side, period }: { title: string; items
                   <span className="text-xs text-muted">{t("{n} transactions", { n: c.count })}</span>
                 </span>
                 <span className="tabular min-w-24 shrink-0 text-right text-body">{money(value(c))}</span>
-                <RowChevron />
               </button>
             </li>
           ))}
@@ -179,14 +184,13 @@ function CounterpartyCard({ title, items, side, period }: { title: string; items
 }
 
 export default function Statistics() {
-  const [range, setRange] = useState<StatsRange | "custom">("12m");
   const [custom, setCustom] = useState<Period | null>(null);
   const [choosing, setChoosing] = useState(false);
   const now = new Date();
   const flow = useQuery(queries.cashflowAll());
   const firstMonth = flow.data?.[0]?.month ?? null;
   const current = monthKey(now);
-  const months = range === "custom" ? (custom ? monthRange(custom.from, custom.to) : []) : statsMonths(range, now, firstMonth);
+  const months = custom ? monthRange(custom.from, custom.to) : statsMonths(now, firstMonth);
   const from = months.length ? `${months[0]}-01` : isoDate(now);
   const to = months.length ? lastDay(months[months.length - 1]) : isoDate(now);
   const categories = useQuery(queries.categoryFlow(from, to));
@@ -203,20 +207,21 @@ export default function Statistics() {
   const incomeCats = ready ? categoryStats(categories.data!, months, "income") : null;
   const payees = counterparties.data && !counterparties.loading ? counterparties.data : null;
 
-  const year = now.getFullYear();
-  const ranges: { value: StatsRange | "custom"; label: string }[] = [
-    { value: "6m", label: t("6 mo.") },
-    { value: "12m", label: t("12 mo.") },
-    { value: "this_year", label: String(year) },
-    { value: "last_year", label: String(year - 1) },
-    { value: "all", label: t("All") },
-    { value: "custom", label: t("Time range") },
-  ];
-  const pick = (v: StatsRange | "custom") => (v === "custom" ? setChoosing(true) : setRange(v));
-  const picker = <Segmented items={ranges} value={range} onChange={pick} />;
+  const picker = (
+    <div className="flex w-full items-center gap-2">
+      <Button className="grow" icon={<CalendarDays className="size-3.5 touch:size-5" />} onClick={() => setChoosing(true)}>
+        {t("Custom range")}
+      </Button>
+      {custom && (
+        <IconButton label={t("Show all")} onClick={() => setCustom(null)}>
+          <X className="size-4 touch:size-5" />
+        </IconButton>
+      )}
+    </div>
+  );
   const selectable = monthRange(firstMonth && firstMonth < current ? firstMonth : current, current).reverse();
   const subtitle = months.length
-    ? t(range === "last_year" || range === "custom" ? "{from} to {to}" : "{from} to {to}, without the current month", { from: monthLabel(months[0]), to: monthLabel(months[months.length - 1]) })
+    ? t(custom ? "{from} to {to}" : "{from} to {to}, without the current month", { from: monthLabel(months[0]), to: monthLabel(months[months.length - 1]) })
     : "";
 
   const chart: MonthRow[] = months.map((month) => {
@@ -231,16 +236,12 @@ export default function Statistics() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("Statistics")} subtitle={subtitle} actions={<div className="max-md:hidden">{picker}</div>} />
-      <div className="-mt-1 flex md:hidden [&>*]:flex-1" role="group" aria-label={t("Time range")}>
-        {picker}
-      </div>
       <RangeDialog
         open={choosing}
         initial={custom ?? { from: months[0] ?? current, to: months[months.length - 1] ?? current }}
         months={selectable}
         onApply={(p) => {
           setCustom(p);
-          setRange("custom");
           setChoosing(false);
         }}
         onClose={() => setChoosing(false)}
@@ -271,7 +272,7 @@ export default function Statistics() {
                     <span className="flex flex-wrap items-baseline gap-x-2">
                       <span>{pct(rate)}</span>
                       {summary.income && summary.expense && (
-                        <span className="text-body font-medium text-muted">{money(Math.round(summary.income.avg - summary.expense.avg), "EUR", { sign: true })}</span>
+                        <span className="text-body font-medium text-muted">{cents(summary.income.avg - summary.expense.avg)}</span>
                       )}
                     </span>
                   )
@@ -284,6 +285,10 @@ export default function Statistics() {
               label={t("Spending varies by")}
               value={summary?.expense ? `± ${cents(summary.expense.stdev)}` : <Placeholder className="w-[9ch]" />}
             />
+          </div>
+
+          <div role="group" aria-label={t("Time range")} className="flex md:hidden">
+            {picker}
           </div>
 
           <section className="surface overflow-hidden rounded-[10px] border border-line bg-panel" aria-label={t("Income and spending")}>

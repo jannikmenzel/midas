@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { categoryStats, monthRange, savingsRate, spread, statsMonths, summarize } from "./stats";
+import { categoryStats, lastMonths, monthRange, savingsRate, spread, statsMonths, summarize } from "./stats";
 
 describe("monthRange", () => {
   test("lists every month inclusive across years", () => {
@@ -12,25 +12,18 @@ describe("monthRange", () => {
 describe("statsMonths", () => {
   const now = new Date(2026, 10, 26);
 
-  test("uses completed months only", () => {
-    expect(statsMonths("6m", now, null)).toEqual(monthRange("2026-05", "2026-10"));
-    expect(statsMonths("12m", now, null)).toEqual(monthRange("2025-11", "2026-10"));
-    expect(statsMonths("this_year", now, null)).toEqual(monthRange("2026-01", "2026-10"));
-    expect(statsMonths("last_year", now, null)).toEqual(monthRange("2025-01", "2025-12"));
+  test("covers completed months from the first month with data", () => {
+    expect(statsMonths(now, "2026-08")).toEqual(["2026-08", "2026-09", "2026-10"]);
+    expect(statsMonths(now, null)).toEqual([]);
   });
+});
 
-  test("all time starts at the first month with data", () => {
-    expect(statsMonths("all", now, "2026-08")).toEqual(["2026-08", "2026-09", "2026-10"]);
-    expect(statsMonths("all", now, null)).toEqual([]);
-  });
-
-  test("starts at the first month with data when the range reaches further back", () => {
-    expect(statsMonths("12m", now, "2026-08")).toEqual(["2026-08", "2026-09", "2026-10"]);
-    expect(statsMonths("last_year", now, "2026-08")).toEqual([]);
-  });
-
-  test("this year is empty in January", () => {
-    expect(statsMonths("this_year", new Date(2026, 0, 15), null)).toEqual([]);
+describe("lastMonths", () => {
+  test("ends with the last completed month", () => {
+    const now = new Date(2026, 0, 15);
+    expect(lastMonths(1, now)).toEqual({ from: "2025-12", to: "2025-12" });
+    expect(lastMonths(3, now)).toEqual({ from: "2025-10", to: "2025-12" });
+    expect(lastMonths(12, now)).toEqual({ from: "2025-01", to: "2025-12" });
   });
 });
 

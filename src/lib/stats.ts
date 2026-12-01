@@ -1,6 +1,5 @@
 import type { CategoryFlow, MonthFlow } from "./api";
 
-export type StatsRange = "6m" | "12m" | "this_year" | "last_year" | "all";
 
 export interface MonthValue {
   month: string;
@@ -48,26 +47,16 @@ export function monthRange(from: string, to: string): string[] {
   return out;
 }
 
-export function statsMonths(range: StatsRange, now: Date, firstMonth: string | null): string[] {
-  const months = rangeMonths(range, now, firstMonth);
-  return firstMonth ? months.filter((m) => m >= firstMonth) : months;
+function lastFullMonth(now: Date): string {
+  return monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
 }
 
-function rangeMonths(range: StatsRange, now: Date, firstMonth: string | null): string[] {
-  const y = now.getFullYear();
-  const last = monthKey(new Date(y, now.getMonth() - 1, 1));
-  switch (range) {
-    case "6m":
-      return monthRange(monthKey(new Date(y, now.getMonth() - 6, 1)), last);
-    case "12m":
-      return monthRange(monthKey(new Date(y, now.getMonth() - 12, 1)), last);
-    case "this_year":
-      return monthRange(`${y}-01`, last);
-    case "last_year":
-      return monthRange(`${y - 1}-01`, `${y - 1}-12`);
-    case "all":
-      return firstMonth ? monthRange(firstMonth, last) : [];
-  }
+export function statsMonths(now: Date, firstMonth: string | null): string[] {
+  return firstMonth ? monthRange(firstMonth, lastFullMonth(now)) : [];
+}
+
+export function lastMonths(n: number, now: Date): { from: string; to: string } {
+  return { from: monthKey(new Date(now.getFullYear(), now.getMonth() - n, 1)), to: lastFullMonth(now) };
 }
 
 export function spread(values: MonthValue[]): Spread | null {
