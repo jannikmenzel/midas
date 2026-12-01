@@ -4,6 +4,31 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Prices update on every start after the first sync, as long as the price service is on
+- The statistics chart groups ranges over three years into quarters and over eight years into years, each bar showing the monthly average
+- Bookings can be renamed in their detail view. The new name becomes a rule for that recipient, or updates the rule that already names it. An empty name brings back the automatic one
+
+### Changed
+
+- Bank data of imported bookings (account, date, amount, recipient, purpose) is shown as a fixed block and can no longer be edited
+
+- Phones ask for biometrics right after start, or focus the PIN with the keyboard open when only a PIN is set
+- In selection mode a tap anywhere on a booking selects it, and the selection bar fits on one line on phones
+- Checkboxes have rounded corners
+- Positions show up to three asset classes side by side on phones
+- The transaction header no longer counts transfers
+- "Einnahmen aus ehrenamtlicher Tätigkeit" is now "Einnahmen aus Ehrenamt"
+
+### Fixed
+
+- Long error messages such as server addresses wrap instead of running out of their card
+- Saving an imported transfer no longer overwrites the other side, and turning it into an expense no longer deletes it. Transfers open on their imported side
+- Names given to bookings without recipient or purpose survive later rule runs
+- Refunds get clean names like other bookings, and they can be renamed
+- Contracts show transfer categories such as "Savings & investing" in their detail view
+
 ## [0.5.0] - 2026-12-01
 
 ### Added

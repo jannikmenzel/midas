@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, CheckCircle2, Eye, EyeOff, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Eye, EyeOff, X } from "lucide-react";
 import { errorMessage } from "../lib/api";
 import { money } from "../lib/format";
 import { t } from "../lib/i18n";
@@ -71,14 +71,17 @@ export function Toggle({ checked, onChange, label, hint, desktopHint }: { checke
 
 export function Checkbox({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
-    <input
-      type="checkbox"
-      aria-label={label}
-      checked={checked}
-      onChange={(e) => onChange(e.target.checked)}
-      onClick={(e) => e.stopPropagation()}
-      className="size-3.5 cursor-pointer accent-[var(--accent)] touch:size-5"
-    />
+    <span className="relative inline-flex size-3.5 shrink-0 touch:size-5">
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        onClick={(e) => e.stopPropagation()}
+        className="peer size-full cursor-pointer appearance-none rounded-[4px] border border-fg/30 bg-panel transition-colors checked:border-accent checked:bg-accent focus-visible:ring-3 focus-visible:ring-fg/10 touch:rounded-md"
+      />
+      <Check aria-hidden strokeWidth={3} className="pointer-events-none absolute inset-0 m-auto size-2.5 text-accent-fg opacity-0 transition-opacity peer-checked:opacity-100 touch:size-3.5" />
+    </span>
   );
 }
 
@@ -328,7 +331,7 @@ export function ErrorNote({ message }: { message: string }) {
   return (
     <div className="flex items-center gap-2 rounded-md border border-neg/30 bg-neg/8 px-3 py-2 text-body text-neg">
       <AlertCircle className="size-4 shrink-0" />
-      <span data-selectable>{message}</span>
+      <span data-selectable className="min-w-0 wrap-anywhere">{message}</span>
     </div>
   );
 }
@@ -545,7 +548,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             className="floating anim-toast pointer-events-auto flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-3 text-body touch:gap-3 touch:rounded-xl"
           >
             {t.kind === "success" ? <CheckCircle2 className="size-4 shrink-0 text-pos" /> : <AlertCircle className={cx("size-4 shrink-0", t.kind === "warn" ? "text-warn" : "text-neg")} />}
-            <span data-selectable>{t.text}</span>
+            <span data-selectable className="min-w-0 wrap-anywhere">{t.text}</span>
           </div>
         ))}
       </div>

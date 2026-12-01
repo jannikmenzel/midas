@@ -5,7 +5,7 @@ import { AppContext } from "../lib/nav";
 import { ToastProvider } from "./ui";
 import { TransactionSheet } from "./TransactionSheet";
 
-const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties } = vi.hoisted(() => ({
+const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties, saveTransaction } = vi.hoisted(() => ({
   store: new Map<string, Transaction>(),
   getTransaction: vi.fn(),
   listTransactions: vi.fn(),
@@ -14,11 +14,12 @@ const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, rese
   resetTransaction: vi.fn(),
   listContracts: vi.fn(async () => []),
   counterparties: vi.fn(async () => []),
+  saveTransaction: vi.fn(),
 }));
 
 vi.mock("../lib/api", async (original) => {
   const mod = await original<typeof import("../lib/api")>();
-  return { ...mod, api: { ...mod.api, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties } };
+  return { ...mod, api: { ...mod.api, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties, saveTransaction } };
 });
 
 const app = {
@@ -128,5 +129,26 @@ describe("reset", () => {
 
     expect(await screen.findByRole("dialog")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reset to import state" })).toBeNull();
+  });
+});
+
+describe("imported bookings", () => {
+  it("keeps the bank data and saves a new name", async () => {
+    const booking = { ...tx("i1", -890, "CAFE KRANICH 0815"), account_id: "giro", name: "Cafe Kranich", imported: true };
+    store.set("i1", booking);
+    saveTransaction.mockImplementation(async (input) => ({ ...booking, name: input.name, renamed: 2, learned: 0 }));
+
+    show(booking);
+
+    const name = (await screen.findByLabelText("Name")) as HTMLInputElement;
+    await screen.findByDisplayValue("Cafe Kranich");
+    expect(screen.getByText("CAFE KRANICH 0815")).toBeTruthy();
+    expect(screen.queryByLabelText("Recipient")).toBeNull();
+    expect(screen.queryByLabelText("Amount")).toBeNull();
+    fireEvent.change(name, { target: { value: "Kranich" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saved. 2 more renamed to Kranich")).toBeTruthy();
+    expect(saveTransaction).toHaveBeenCalledWith(expect.objectContaining({ id: "i1", name: "Kranich", amount_cents: -890, counterparty: "CAFE KRANICH 0815" }));
   });
 });

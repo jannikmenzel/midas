@@ -110,6 +110,11 @@ function Row({
   return (
     <li
       style={tint ? ({ "--tint": tint } as CSSProperties) : undefined}
+      {...(compact ? press.handlers : {})}
+      onClick={() => {
+        if (press.fired.current) return void (press.fired.current = false);
+        if (picking) onToggle();
+      }}
       className={cx(
         "group flex items-center gap-3 border-b border-line px-3 py-2.5 last:border-0 md:px-4 touch:py-3",
         tint
@@ -136,11 +141,8 @@ function Row({
       </span>
       <button
         type="button"
-        {...(compact ? press.handlers : {})}
         onClick={() => {
-          if (press.fired.current) return void (press.fired.current = false);
-          if (picking) onToggle();
-          else onOpen();
+          if (!press.fired.current && !picking) onOpen();
         }}
         className="flex min-w-0 flex-1 touch-manipulation items-center gap-3 text-left"
       >
@@ -214,14 +216,19 @@ function BulkBar({ ids, allIds, categories, contracts, resettableIds, onSelectAl
     );
   };
   return (
-    <div className="floating anim-pop fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-2xl flex-wrap items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 md:inset-x-4 md:bottom-6 md:left-[248px] touch:rounded-2xl touch:p-3">
+    <div className="floating anim-pop fixed inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-2xl items-center gap-1 rounded-lg md:flex-wrap md:gap-2 border border-line bg-panel px-3 py-2 md:inset-x-4 md:bottom-6 md:left-[248px] touch:rounded-2xl touch:p-3">
       <IconButton label={t("Clear selection")} onClick={onDone}>
         <X className="size-4 touch:size-5" />
       </IconButton>
       <IconButton label={t("Select all")} onClick={onSelectAll} disabled={allIds.every((id) => ids.includes(id))}>
         <CheckCheck className="size-4 touch:size-5" />
       </IconButton>
-      <span className="mr-auto text-body font-medium">{t("{n} selected", { n: ids.length })}</span>
+      <span className="tabular mr-auto min-w-0 truncate pl-1 text-body font-medium md:pl-0">
+        <span aria-hidden className="md:hidden">
+          {ids.length}
+        </span>
+        <span className="max-md:sr-only">{t("{n} selected", { n: ids.length })}</span>
+      </span>
       <PickSelect
         value=""
         aria-label={t("Set category")}
@@ -538,7 +545,6 @@ export default function Transactions() {
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-3 py-2.5 text-xs text-muted md:px-4">
                 <span>
                   {t("{n} transactions", { n: d.total_count })}
-                  {d.excluded_count > 0 && <span className="ml-1">{t("({n} transfers)", { n: d.excluded_count })}</span>}
                 </span>
                 <span className="tabular flex gap-3">
                   <span className="text-pos">{money(d.income_cents, "EUR", { sign: true })}</span>

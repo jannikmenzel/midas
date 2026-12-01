@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Fingerprint, Lock } from "lucide-react";
 import { api } from "../lib/api";
 import { t } from "../lib/i18n";
-import { IS_MAC, isTouch } from "../lib/platform";
+import { IS_MAC, isTouch, showKeyboard } from "../lib/platform";
 import { Button, cx } from "./ui";
 
 export const PIN_LENGTH = 5;
@@ -52,7 +52,9 @@ export function PinInput({
   const input = useRef<HTMLInputElement>(null);
   const active = Math.min(value.length, PIN_LENGTH - 1);
   useEffect(() => {
-    if (autoFocus && !disabled) input.current?.focus();
+    if (!autoFocus || disabled) return;
+    input.current?.focus();
+    showKeyboard();
   }, [autoFocus, disabled]);
   return (
     <label className={cx("flex flex-col items-center gap-2", disabled && "opacity-50")}>
@@ -113,7 +115,7 @@ export function LockScreen({ onUnlock, ready }: { onUnlock: () => void; ready?: 
   const [wrong, setWrong] = useState(false);
   const [busy, setBusy] = useState(false);
   const [cooling, checkCooldown] = usePinCooldown();
-  const [bio, setBio] = useState(false);
+  const [bio, setBio] = useState<boolean | null>(null);
   const [prompting, setPrompting] = useState(false);
   const asked = useRef(false);
 
@@ -121,7 +123,7 @@ export function LockScreen({ onUnlock, ready }: { onUnlock: () => void; ready?: 
     api
       .biometricsStatus()
       .then((s) => setBio(s.enabled))
-      .catch(() => {});
+      .catch(() => setBio(false));
   }, []);
 
   const biometrics = useCallback(async () => {
@@ -134,7 +136,7 @@ export function LockScreen({ onUnlock, ready }: { onUnlock: () => void; ready?: 
   useEffect(() => {
     if (!bio || ready === false) return;
     const auto = () => {
-      if (asked.current || document.visibilityState !== "visible" || !document.hasFocus()) return;
+      if (asked.current || document.visibilityState !== "visible" || (!isTouch() && !document.hasFocus())) return;
       asked.current = true;
       biometrics();
     };
@@ -161,7 +163,7 @@ export function LockScreen({ onUnlock, ready }: { onUnlock: () => void; ready?: 
     <PinScreen title={t("Midas is locked")} ready={ready}>
       <PinInput
         value={pin}
-        autoFocus={!bio || !isTouch()}
+        autoFocus={bio === false || (bio === true && !isTouch())}
         invalid={wrong || cooling}
         disabled={cooling}
         onChange={(value) => {

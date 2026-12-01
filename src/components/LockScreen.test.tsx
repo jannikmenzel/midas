@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TOUCH_QUERY } from "../lib/platform";
 import { BIOMETRICS, LockScreen } from "./LockScreen";
 
 const mock = vi.hoisted(() => ({
@@ -104,6 +105,22 @@ describe("LockScreen", () => {
     fireEvent.focus(window);
     await waitFor(() => expect(onUnlock).toHaveBeenCalled());
     expect(mock.prompts).toBe(1);
+  });
+
+  it("asks on phones even before the window has focus", async () => {
+    mock.bio = true;
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === TOUCH_QUERY }) as MediaQueryList);
+    const onUnlock = vi.fn();
+    render(<LockScreen onUnlock={onUnlock} />);
+    await waitFor(() => expect(onUnlock).toHaveBeenCalled());
+    expect(mock.prompts).toBe(1);
+    media.mockRestore();
+  });
+
+  it("focuses the PIN when biometrics are off", async () => {
+    render(<LockScreen onUnlock={() => {}} />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("PIN")));
   });
 
   it("shows no biometrics button when it is off", async () => {

@@ -25,10 +25,10 @@ Midas keeps track of your accounts, spending, contracts and investments without 
 | Transactions | All accounts in one list, search and filters by period, account, category and type, transfers between your own accounts, pending bookings, bulk category changes |
 | Import | CSV exports from banks, PayPal and brokers with automatic column detection, a preview with categories, duplicate detection, a balance check and a backup before every import |
 | Categories | Built-in categories with subcategories, your own categories, rules by recipient, purpose, IBAN, account or amount |
-| Automatic sorting | Clean names instead of raw bank text, a built-in list of common merchants and keywords, review cards for everything Midas is unsure about. Every decision and every changed category becomes a visible rule |
+| Automatic sorting | Clean names instead of raw bank text, a built-in list of common merchants and keywords, review cards for everything Midas is unsure about. Every decision, every changed category and every new name becomes a visible rule |
 | Contracts | Fixed costs and regular income, minimum terms, notice periods and the last day to cancel, price changes, monthly totals. Payments are matched by a weighted score of name, purpose, amount, timing and recipient. Clear cases become contracts on import, the rest show up as suggestions |
 | Wealth | Net worth history, depot with positions, average cost, realised and unrealised gains, dividends and splits, order history, order import from broker exports, manual valuations for property, vehicles, loans and other assets |
-| Prices | Manual prices per security, or price updates from Yahoo Finance on request (off by default) |
+| Prices | Manual prices per security, or price updates from Yahoo Finance on every start (off by default) |
 | Other | App lock with PIN, Touch ID or fingerprint, sync between devices through a WebDAV folder on your own NAS, MCP server for Claude and other AI assistants, ⌘K / Ctrl+K search, hide all amounts with one click, automatic updates, light and dark theme, English and German UI, works on Android phones |
 
 ## Screenshots

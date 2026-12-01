@@ -150,7 +150,9 @@ export interface Transaction {
   transfer_account_name: string | null;
   status: "booked" | "pending";
   source: string;
+  imported: boolean;
   learned: number;
+  renamed: number;
 }
 
 export function canResetTransaction(tx: Transaction): boolean {
@@ -171,6 +173,7 @@ export interface TransactionInput {
   contract_id: string | null;
   status: "booked" | "pending";
   transfer_account_id: string | null;
+  name: string | null;
 }
 
 export type TransactionKind = "in" | "out" | "transfer";

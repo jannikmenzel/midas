@@ -27,7 +27,7 @@ export const Button = forwardRef<
       className={cx(
         "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-transform duration-100 disabled:cursor-not-allowed disabled:opacity-50 touch:active:scale-[0.97]",
         size === "sm" ? "h-7 px-2.5 text-xs touch:h-10 touch:px-3.5" : "h-8 px-3 text-body touch:h-11 touch:rounded-lg touch:px-4",
-        collapse && children !== undefined && "max-md:aspect-square max-md:px-0 max-md:[&>svg]:size-5",
+        collapse && children !== undefined && "max-md:aspect-square max-md:px-0 max-md:[&>svg]:size-4",
         BUTTON_VARIANTS[variant],
         className,
       )}

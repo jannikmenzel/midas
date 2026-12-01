@@ -399,10 +399,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            get_transaction(&conn, t.id).unwrap().name.as_deref(),
+            get_transaction(&conn, t.id.clone())
+                .unwrap()
+                .name
+                .as_deref(),
             Some("Erstattung Arbeitgeber")
         );
         assert!(list_rules(&conn).unwrap().is_empty());
+        crate::rules::reapply(&conn).unwrap();
+        assert_eq!(
+            get_transaction(&conn, t.id).unwrap().name.as_deref(),
+            Some("Erstattung Arbeitgeber"),
+            "a later rule run keeps the name"
+        );
     }
 
     #[test]

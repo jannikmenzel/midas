@@ -254,9 +254,13 @@ const CANDIDATES: &str = "SELECT id, account_id, date, amount_cents, COALESCE(co
     FROM transactions WHERE transfer_peer_id IS NULL";
 
 fn candidates(conn: &Connection) -> AppResult<Vec<Candidate>> {
+    Ok(all_candidates(conn)?.0)
+}
+
+fn all_candidates(conn: &Connection) -> AppResult<(Vec<Candidate>, Vec<Candidate>)> {
     let linked = crate::refunds::linked_positive_ids(conn)?;
     let mut stmt = conn.prepare(CANDIDATES)?;
-    let mut rows = stmt
+    let rows = stmt
         .query_map([], |r| {
             Ok(Candidate {
                 id: r.get(0)?,
@@ -278,10 +282,10 @@ fn candidates(conn: &Connection) -> AppResult<Vec<Candidate>> {
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    rows.retain(|c| {
-        !(linked.contains(&c.id) || c.amount > 0 && c.category.as_deref() == Some("refunds"))
+    let (refunds, rows) = rows.into_iter().partition(|c| {
+        linked.contains(&c.id) || c.amount > 0 && c.category.as_deref() == Some("refunds")
     });
-    Ok(rows)
+    Ok((rows, refunds))
 }
 
 struct Context {
@@ -290,6 +294,7 @@ struct Context {
     kinds: HashMap<String, String>,
     contract_categories: HashMap<String, Option<String>>,
     candidates: Vec<Candidate>,
+    refunds: Vec<Candidate>,
     shared: Shared,
 }
 
@@ -303,7 +308,7 @@ impl Context {
             .prepare("SELECT id, category_id FROM contracts")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?;
-        let candidates = candidates(conn)?;
+        let (candidates, refunds) = all_candidates(conn)?;
         let raw: Vec<Booking> = candidates
             .iter()
             .map(|c| c.booking(c.name.as_deref().unwrap_or_default()))
@@ -316,6 +321,7 @@ impl Context {
             kinds,
             contract_categories,
             candidates,
+            refunds,
             shared,
         })
     }
@@ -356,17 +362,43 @@ struct Decision {
     rule: Option<String>,
 }
 
-fn decide(ctx: &Context, c: &Candidate) -> Decision {
+struct Naming<'a> {
+    suggested: Option<String>,
+    hits: Vec<&'a Matcher>,
+    name: Option<String>,
+}
+
+impl Naming<'_> {
+    fn named(&self) -> Option<&Matcher> {
+        self.hits.iter().copied().find(|m| m.name.is_some())
+    }
+}
+
+fn naming<'a>(matchers: &'a [Matcher], c: &Candidate) -> Naming<'a> {
     let suggested = crate::names::suggest(&c.counterparty, &c.purpose);
     let display = suggested.as_deref().unwrap_or("");
     let hay = Hay::of(c, display);
-    let hits: Vec<&Matcher> = ctx.matchers.iter().filter(|m| m.matches(c, &hay)).collect();
+    let hits: Vec<&Matcher> = matchers.iter().filter(|m| m.matches(c, &hay)).collect();
     let merchant = crate::catalog::lookup(display, "", |_| true).filter(|h| !h.keyword);
-    let named = hits.iter().find(|m| m.name.is_some());
-    let name = named
-        .and_then(|m| m.name.clone())
-        .or_else(|| merchant.as_ref().map(|h| h.name.to_string()))
-        .or(suggested.clone());
+    let name = hits
+        .iter()
+        .find_map(|m| m.name.clone())
+        .or_else(|| merchant.map(|h| h.name.to_string()))
+        .or(suggested.clone())
+        .or_else(|| c.name.clone());
+    Naming {
+        suggested,
+        hits,
+        name,
+    }
+}
+
+fn decide(ctx: &Context, c: &Candidate) -> Decision {
+    let naming = naming(&ctx.matchers, c);
+    let display = naming.suggested.as_deref().unwrap_or("");
+    let hits = &naming.hits;
+    let named = naming.named();
+    let name = naming.name.clone();
     let contract = if c.contract_locked {
         c.contract.clone()
     } else {
@@ -458,7 +490,44 @@ fn run(conn: &Connection, ids: Option<&[String]>) -> AppResult<usize> {
             }
         }
     }
+    for c in ctx
+        .refunds
+        .iter()
+        .filter(|c| wanted.as_ref().is_none_or(|w| w.contains(c.id.as_str())))
+    {
+        let name = naming(&ctx.matchers, c).name;
+        if name != c.name {
+            conn.execute(
+                "UPDATE transactions SET name = ?2 WHERE id = ?1",
+                params![c.id, name],
+            )?;
+        }
+    }
     Ok(changed)
+}
+
+fn naming_rule(conn: &Connection, id: &str) -> AppResult<Option<String>> {
+    let matchers = matchers(conn)?;
+    let (candidates, refunds) = all_candidates(conn)?;
+    Ok(candidates
+        .iter()
+        .chain(&refunds)
+        .find(|c| c.id == id)
+        .and_then(|c| naming(&matchers, c).named().and_then(|m| m.rule.clone())))
+}
+
+pub fn unname(conn: &Connection, id: &str) -> AppResult<()> {
+    match naming_rule(conn, id)? {
+        Some(rule) => conn.execute(
+            "UPDATE rules SET set_name = NULL WHERE id = ?1",
+            params![rule],
+        )?,
+        None => conn.execute(
+            "UPDATE transactions SET name = NULL WHERE id = ?1",
+            params![id],
+        )?,
+    };
+    Ok(())
 }
 
 fn payments(conn: &Connection, id: &str) -> AppResult<usize> {
@@ -732,11 +801,51 @@ pub fn teach(conn: &Connection, id: &str) -> AppResult<bool> {
     Ok(true)
 }
 
-pub fn learn(conn: &Connection, id: &str) -> AppResult<usize> {
-    if !teach(conn, id)? {
-        return Ok(0);
+pub fn rename(conn: &Connection, id: &str, name: &str) -> AppResult<()> {
+    if let Some(rule) = naming_rule(conn, id)? {
+        conn.execute(
+            "UPDATE rules SET set_name = ?2 WHERE id = ?1",
+            params![rule, name],
+        )?;
+        return Ok(());
     }
-    run(conn, None)
+    let (counterparty, purpose, amount): (String, String, i64) = conn.query_row(
+        "SELECT coalesce(counterparty, ''), coalesce(purpose, ''), amount_cents FROM transactions WHERE id = ?1",
+        params![id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let direction = direction_of(amount);
+    let Some(text) = crate::names::suggest(&counterparty, &purpose) else {
+        if fold(&purpose).is_empty() {
+            conn.execute(
+                "UPDATE transactions SET name = ?2 WHERE id = ?1",
+                params![id, name],
+            )?;
+        } else {
+            remember_purpose(conn, &purpose, direction, Some(name), None)?;
+        }
+        return Ok(());
+    };
+    if fold(name) == fold(&text) {
+        if let Some((rule, _)) = plain_rule(conn, &text, direction)? {
+            conn.execute(
+                "UPDATE rules SET set_name = NULL WHERE id = ?1",
+                params![rule],
+            )?;
+        }
+        return Ok(());
+    }
+    remember(
+        conn,
+        Decided {
+            text: &text,
+            direction,
+            name: Some(name),
+            category: None,
+            origin: "rename",
+        },
+    )?;
+    Ok(())
 }
 
 pub fn learned_to_rules(conn: &Connection) -> AppResult<()> {

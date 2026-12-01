@@ -7,7 +7,7 @@ import { queries } from "../lib/queries";
 import { t } from "../lib/i18n";
 import { translated } from "../lib/labels";
 import { useApp, useDataChanged } from "../lib/nav";
-import { categoryStats, lastMonths, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread } from "../lib/stats";
+import { categoryStats, chartStep, groupFlow, lastMonths, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread } from "../lib/stats";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
 import { Button, Card, CategoryDot, Dialog, Empty, Field, IconButton, Kpi, PageHeader, Placeholder, Select, Skeleton } from "../components/ui";
 
@@ -232,6 +232,7 @@ export default function Statistics() {
   });
 
   const rate = summary?.rate ?? null;
+  const step = chartStep(chart.length);
 
   return (
     <div className="flex flex-col gap-4">
@@ -292,7 +293,7 @@ export default function Statistics() {
           </div>
 
           <section className="surface overflow-hidden rounded-[10px] border border-line bg-panel" aria-label={t("Income and spending")}>
-            <div className="px-4 pt-5 pb-3">{flow.data ? <CashflowChart months={chart} highlight={() => true} currency="EUR" /> : <Skeleton height={264} />}</div>
+            <div className="px-4 pt-5 pb-3">{flow.data ? <CashflowChart months={groupFlow(chart, step)} highlight={() => true} currency="EUR" note={step === "quarter" ? t("Monthly average per quarter") : step === "year" ? t("Monthly average per year") : undefined} /> : <Skeleton height={264} />}</div>
           </section>
 
           <Card title={t("Month to month")}>

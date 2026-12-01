@@ -66,6 +66,24 @@ test("welcomes new users without accounts", async () => {
   expect(await screen.findByText("Welcome to Midas")).toBeTruthy();
 });
 
+test("updates prices once on start when the price service is on", async () => {
+  data.get_settings = { language: "en", quotes_enabled: true, quotes_refreshed_at: null };
+  data.refresh_quotes = { updated: 0, failed: [] };
+  vi.mocked(invoke).mockClear();
+  const refreshes = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "refresh_quotes").length;
+  renderApp();
+  await waitFor(() => expect(refreshes()).toBe(1));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(refreshes()).toBe(1);
+});
+
+test("leaves prices alone when the price service is off", async () => {
+  vi.mocked(invoke).mockClear();
+  renderApp();
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeTruthy();
+  expect(vi.mocked(invoke).mock.calls.some(([cmd]) => cmd === "refresh_quotes")).toBe(false);
+});
+
 test("asks for the PIN before showing anything", async () => {
   data.pin_enabled = true;
   data.biometrics_status = { available: false, enabled: false };
@@ -189,4 +207,23 @@ test("opens statistics from the overview and averages completed months", async (
       expect.objectContaining({ filter: expect.objectContaining({ from: `${month(-2)}-01`, category_ids: ["food"], kinds: ["out"] }) }),
     ),
   );
+});
+
+test("updates prices only after the first sync", async () => {
+  data.get_settings = { language: "en", quotes_enabled: true, quotes_refreshed_at: null };
+  data.refresh_quotes = { updated: 0, failed: [] };
+  data.sync_settings = { url: "https://example.com/dav", user: "demo", has_password: true, configured: true, synced_at: null };
+  data.sync_now = { outcome: "up_to_date", info: data.sync_settings };
+  vi.mocked(invoke).mockClear();
+  const done: string[] = [];
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => {
+    if (cmd === "sync_now") await new Promise((resolve) => setTimeout(resolve, 100));
+    done.push(cmd);
+    return data[cmd];
+  });
+  renderApp();
+  const order = () => done;
+  await waitFor(() => expect(order()).toContain("refresh_quotes"));
+  expect(order().indexOf("sync_now")).toBeGreaterThanOrEqual(0);
+  expect(order().indexOf("sync_now")).toBeLessThan(order().indexOf("refresh_quotes"));
 });

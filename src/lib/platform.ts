@@ -11,6 +11,8 @@ const matches = (query: string) => Boolean(window.matchMedia?.(query)?.matches);
 
 export const isTouch = () => matches(TOUCH_QUERY);
 
+export const showKeyboard = () => (window as { MidasAndroid?: { showKeyboard: () => void } }).MidasAndroid?.showKeyboard();
+
 export function useMedia(query: string): boolean {
   const [value, setValue] = useState(() => matches(query));
   useEffect(() => {

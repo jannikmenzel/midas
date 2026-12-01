@@ -62,7 +62,7 @@ function StackBar({ parts }: { parts: { key: string; label: string; value: numbe
           <span key={p.key} className="min-w-1 rounded-full" style={{ flexGrow: p.value, flexBasis: 0, background: shade(i) }} />
         ))}
       </div>
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-4 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] sm:gap-x-6">
         {rows.map((p) => (
           <div key={p.key} className="min-w-0">
             <dt className="flex items-center gap-1.5 text-xs text-muted">

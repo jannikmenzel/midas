@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { listen } from "@tauri-apps/api/event";
 import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, type LucideIcon } from "lucide-react";
 import { api, errorMessage, type Settings } from "./lib/api";
-import { AppContext, type Route, type RouteParams, type Theme } from "./lib/nav";
+import { AppContext, dataChanged, type Route, type RouteParams, type Theme } from "./lib/nav";
 import { cx, ErrorNote, PrivacyToggle, Sheet } from "./components/ui";
 import { isLang, lang, setLang, t } from "./lib/i18n";
 import { dismissSplash } from "./lib/splash";
@@ -10,7 +10,7 @@ import { isMasked, usePrivacy } from "./lib/privacy";
 import { IS_MAC, isTouch, keys } from "./lib/platform";
 import { afterBack, navigateTo, startHistory } from "./lib/history";
 import { prefetch } from "./lib/hooks";
-import { useAutoSync } from "./lib/sync";
+import { afterFirstSync, useAutoSync } from "./lib/sync";
 import { laterQueries, startQueries } from "./lib/queries";
 import { CommandPalette } from "./components/CommandPalette";
 import { LockScreen, PIN_CHANGED } from "./components/LockScreen";
@@ -107,6 +107,20 @@ export default function App() {
   }, [reloadSettings]);
 
   useAutoSync(reloadSettings);
+
+  const quotesOn = Boolean(settings?.quotes_enabled);
+  const quotesAsked = useRef(false);
+  useEffect(() => {
+    if (!quotesOn || quotesAsked.current) return;
+    quotesAsked.current = true;
+    afterFirstSync()
+      .then(() => api.refreshQuotes())
+      .then(() => {
+        dataChanged();
+        reloadSettings();
+      })
+      .catch(() => {});
+  }, [quotesOn, reloadSettings]);
 
   useEffect(() => {
     api

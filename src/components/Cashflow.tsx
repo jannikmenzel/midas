@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { money, monthLabel } from "../lib/format";
+import { money, periodLabel } from "../lib/format";
 import { t } from "../lib/i18n";
 import { TOUCH_QUERY, useCompact, useMedia } from "../lib/platform";
 import { COMPACT_PAD, niceStep, PAD, useWidth, YGrid } from "./chart";
@@ -46,12 +46,14 @@ export function CashflowChart({
   currency,
   height = 240,
   action,
+  note,
 }: {
   months: MonthRow[];
   highlight: (month: string) => boolean;
   currency: string;
   height?: number;
   action?: ReactNode;
+  note?: string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -88,7 +90,8 @@ export function CashflowChart({
 
   return (
     <div>
-      <div className="mb-2 flex items-center justify-end gap-4 pr-2 text-xs text-muted">
+      <div className="mb-2 flex flex-wrap items-center justify-end gap-x-4 gap-y-1 pr-2 text-xs text-muted">
+        {note && <span className="mr-auto max-sm:basis-full">{note}</span>}
         <span className="inline-flex items-center gap-1.5">
           <Swatch color={INCOME} />
           {t("Income")}
@@ -146,12 +149,12 @@ export function CashflowChart({
                       <text
                         x={groupX(i) + groupW / 2}
                         y={height - 5}
-                        textAnchor="middle"
+                        textAnchor={groupX(i) + groupW / 2 > width - 18 ? "end" : "middle"}
                         fontSize={11}
                         fontWeight={hover === i ? 600 : undefined}
                         fill={hover === i ? "var(--fg)" : "var(--muted)"}
                       >
-                        {monthLabel(m.month)}
+                        {periodLabel(m.month)}
                       </text>
                     )}
                   </g>
@@ -167,7 +170,7 @@ export function CashflowChart({
             ref={tip}
             style={{ left: tipX }}
           >
-            <div className="mb-1 font-medium">{monthLabel(active.month)}</div>
+            <div className="mb-1 font-medium">{periodLabel(active.month, true)}</div>
             <TipRow label={t("Income")} value={money(active.revenue_cents, currency)} marker={<Swatch color={INCOME} />} />
             <TipRow label={t("Expenses")} value={money(active.expenses_cents, currency)} marker={<Swatch color={EXPENSES} />} />
             <div className="mt-1 border-t border-line pt-1 font-medium">

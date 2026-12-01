@@ -64,7 +64,7 @@ function General() {
               checked={settings.quotes_enabled}
               onChange={(v) => update({ quotes_enabled: v })}
               label={t("Fetch prices from Yahoo Finance")}
-              hint={t("Daily prices for your securities, looked up by ISIN")}
+              hint={t("Daily prices for your securities, looked up by ISIN and updated on every start")}
               desktopHint
             />
           </Section>

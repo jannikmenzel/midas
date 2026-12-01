@@ -128,6 +128,12 @@ export function monthLabel(yyyyMm: string): string {
   return `${MONTHS_SHORT[Number(m) - 1]} ${y.slice(2)}`;
 }
 
+export function periodLabel(key: string, long = false): string {
+  const quarter = /^(\d{4})-Q(\d)$/.exec(key);
+  if (quarter) return `Q${quarter[2]} ${long ? quarter[1] : quarter[1].slice(2)}`;
+  return /^\d{4}$/.test(key) ? key : monthLabel(key);
+}
+
 export function pctChange(current: number, previous: number): number | null {
   if (previous === 0) return null;
   return ((current - previous) / Math.abs(previous)) * 100;

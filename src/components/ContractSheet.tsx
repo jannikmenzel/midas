@@ -268,7 +268,7 @@ export function ContractSheet({
               </div>
             </Field>
             <Field label={t("Category")} className="col-span-2">
-              <PickSelect value={form.category_id} onChange={(v) => set("category_id", v)} options={categoryOptions(categories, [form.kind === "cost" ? "expense" : "income"], t("Uncategorized"))} />
+              <PickSelect value={form.category_id} onChange={(v) => set("category_id", v)} options={categoryOptions(categories, [form.kind === "cost" ? "expense" : "income", "transfer"], t("Uncategorized"))} />
             </Field>
             <Field label={t("Account")} className="col-span-2">
               <PickSelect

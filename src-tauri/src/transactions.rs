@@ -39,13 +39,15 @@ pub struct Transaction {
     pub transfer_account_name: Option<String>,
     pub status: String,
     pub source: String,
+    pub imported: bool,
     pub learned: usize,
+    pub renamed: usize,
 }
 
 const SELECT: &str = "SELECT t.id, t.account_id, a.name, a.color, t.date, t.value_date, t.amount_cents, t.currency, t.counterparty,
         t.counterparty_iban, t.purpose, t.note, t.category_id, c.name, c.color, COALESCE(c.builtin, 0), c.kind, t.contract_id, k.name,
         t.transfer_peer_id, p.account_id, pa.name, t.status, t.source, t.category_source, t.rule_id, r.name, t.name, t.refund_peer_id,
-        t.category_locked, t.contract_locked
+        t.category_locked, t.contract_locked, t.source <> 'manual' OR coalesce(p.source, 'manual') <> 'manual'
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
@@ -87,7 +89,9 @@ fn row(r: &Row) -> rusqlite::Result<Transaction> {
         rule_id: r.get(25)?,
         rule_name: r.get(26)?,
         name: r.get(27)?,
+        imported: r.get(31)?,
         learned: 0,
+        renamed: 0,
     })
 }
 
@@ -247,6 +251,66 @@ pub struct TransactionInput {
     pub contract_id: Option<String>,
     pub status: Option<String>,
     pub transfer_account_id: Option<String>,
+    pub name: Option<String>,
+}
+
+struct Stored {
+    category: Option<String>,
+    locked: bool,
+    contract: Option<String>,
+    name: Option<String>,
+    imported: bool,
+    raw: Raw,
+}
+
+#[derive(PartialEq)]
+struct Raw {
+    account: String,
+    date: String,
+    value_date: Option<String>,
+    amount: i64,
+    counterparty: Option<String>,
+    iban: Option<String>,
+    purpose: Option<String>,
+}
+
+fn stored(conn: &Connection, id: &str) -> AppResult<Option<Stored>> {
+    Ok(conn
+        .query_row(
+            "SELECT t.category_id, t.category_locked, t.contract_id, t.name,
+                 t.source <> 'manual' OR coalesce(p.source, 'manual') <> 'manual',
+                 t.account_id, t.date, t.value_date, t.amount_cents, t.counterparty, t.counterparty_iban, t.purpose
+             FROM transactions t LEFT JOIN transactions p ON p.id = t.transfer_peer_id
+             WHERE t.id = ?1",
+            params![id],
+            |r| {
+                Ok(Stored {
+                    category: r.get(0)?,
+                    locked: r.get(1)?,
+                    contract: r.get(2)?,
+                    name: r.get(3)?,
+                    imported: r.get(4)?,
+                    raw: Raw {
+                        account: r.get(5)?,
+                        date: r.get(6)?,
+                        value_date: r.get(7)?,
+                        amount: r.get(8)?,
+                        counterparty: clean(r.get(9)?),
+                        iban: clean(r.get(10)?),
+                        purpose: clean(r.get(11)?),
+                    },
+                })
+            },
+        )
+        .optional()?)
+}
+
+fn named(conn: &Connection, name: &str, except: &str) -> AppResult<usize> {
+    Ok(conn.query_row(
+        "SELECT count(*) FROM transactions WHERE name = ?1 AND id <> ?2",
+        params![name, except],
+        |r| r.get(0),
+    )?)
 }
 
 fn currency_of(conn: &Connection, account_id: &str) -> AppResult<String> {
@@ -303,37 +367,49 @@ pub fn save_transaction(conn: &Connection, input: TransactionInput) -> AppResult
             )));
         }
     }
-    let stored: Option<(Option<String>, bool, Option<String>)> = match &input.id {
-        Some(id) => conn
-            .query_row(
-                "SELECT category_id, category_locked, contract_id FROM transactions WHERE id = ?1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?,
+    let stored = match &input.id {
+        Some(id) => stored(conn, id)?,
         None => None,
     };
     let locked = match &stored {
-        Some((previous, was_locked, _)) if *previous == category => *was_locked,
-        Some((Some(_), _, _)) if category.is_none() => true,
+        Some(s) if s.category == category => s.locked,
+        Some(s) if s.category.is_some() && category.is_none() => true,
         _ => category.is_some(),
     };
     let taught = locked
         && category.is_some()
         && transfer_account.is_none()
-        && stored
-            .as_ref()
-            .is_none_or(|(previous, _, _)| *previous != category);
+        && stored.as_ref().is_none_or(|s| s.category != category);
     let contract = clean(input.contract_id);
-    let contract_locked = stored
-        .as_ref()
-        .is_some_and(|(_, _, previous)| previous != &contract);
+    let contract_locked = stored.as_ref().is_some_and(|s| s.contract != contract);
     let (counterparty, iban, purpose, note) = (
         clean(input.counterparty),
         clean(input.counterparty_iban),
         clean(input.purpose),
         clean(input.note),
     );
+    let raw = Raw {
+        account: input.account_id.clone(),
+        date: date.clone(),
+        value_date: value_date.clone(),
+        amount: input.amount_cents,
+        counterparty: counterparty.clone(),
+        iban: iban.clone(),
+        purpose: purpose.clone(),
+    };
+    if stored.as_ref().is_some_and(|s| s.imported && s.raw != raw) {
+        return Err(msg(tr!(
+            "Bank data of imported bookings cannot be changed",
+            "Bankdaten importierter Buchungen lassen sich nicht ändern"
+        )));
+    }
+    let name = clean(input.name);
+    let unname = name.is_none()
+        && transfer_account.is_none()
+        && stored.as_ref().is_some_and(|s| s.name.is_some());
+    let rename = name.filter(|n| {
+        transfer_account.is_none() && stored.as_ref().is_some_and(|s| s.name.as_ref() != Some(n))
+    });
     let now = now_ts();
     let tx = conn.unchecked_transaction()?;
     let id = match input.id {
@@ -366,14 +442,43 @@ pub fn save_transaction(conn: &Connection, input: TransactionInput) -> AppResult
         crate::rules::apply_to(&tx, std::slice::from_ref(&id))?;
     }
     crate::refunds::link_new(&tx, std::slice::from_ref(&id))?;
-    let learned = if taught {
-        crate::rules::learn(&tx, &id)?
+    let before = match &rename {
+        Some(name) => named(&tx, name, &id)?,
+        None => 0,
+    };
+    if let Some(name) = &rename {
+        crate::rules::rename(&tx, &id, name)?;
+    }
+    if unname {
+        crate::rules::unname(&tx, &id)?;
+    }
+    let taught = taught && crate::rules::teach(&tx, &id)?;
+    let changed = if taught || rename.is_some() || unname {
+        crate::rules::reapply(&tx)?
     } else {
         0
     };
+    let renamed = match &rename {
+        Some(name) => {
+            let current: Option<String> = tx.query_row(
+                "SELECT name FROM transactions WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )?;
+            if current.as_ref() != Some(name) {
+                return Err(msg(tr!(
+                    "The name could not be applied to this booking",
+                    "Der Name ließ sich für diese Buchung nicht übernehmen"
+                )));
+            }
+            named(&tx, name, &id)?.saturating_sub(before)
+        }
+        None => 0,
+    };
     tx.commit()?;
     Ok(Transaction {
-        learned,
+        learned: if taught { changed } else { 0 },
+        renamed,
         ..get_transaction(conn, id)?
     })
 }
@@ -384,15 +489,32 @@ fn sync_peer(conn: &Connection, id: &str, transfer_account: Option<&str>) -> App
         params![id],
         |r| r.get(0),
     )?;
+    let peer = match peer {
+        Some(peer) => {
+            let (manual, there): (bool, String) = conn.query_row(
+                "SELECT source = 'manual', account_id FROM transactions WHERE id = ?1",
+                params![peer],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if manual || transfer_account == Some(there.as_str()) {
+                Some((peer, manual))
+            } else {
+                release(conn, id, &peer)?;
+                None
+            }
+        }
+        None => None,
+    };
     match (peer, transfer_account) {
-        (Some(peer), None) => {
+        (Some((peer, true)), None) => {
             conn.execute(
                 "UPDATE transactions SET transfer_peer_id = NULL WHERE id = ?1",
                 params![id],
             )?;
             conn.execute("DELETE FROM transactions WHERE id = ?1", params![peer])?;
         }
-        (Some(peer), Some(account)) => {
+        (Some((_, false)), _) => {}
+        (Some((peer, true)), Some(account)) => {
             let currency = currency_of(conn, account)?;
             conn.execute(
                 "UPDATE transactions SET account_id = ?2, currency = ?3, date = s.date, value_date = s.value_date, amount_cents = -s.amount_cents,
@@ -420,6 +542,20 @@ fn sync_peer(conn: &Connection, id: &str, transfer_account: Option<&str>) -> App
         }
         (None, None) => {}
     }
+    Ok(())
+}
+
+fn release(conn: &Connection, id: &str, peer: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE transactions SET transfer_peer_id = NULL WHERE id IN (?1, ?2)",
+        params![id, peer],
+    )?;
+    conn.execute(
+        "UPDATE transactions SET category_id = NULL, category_locked = 0, category_source = NULL
+         WHERE id = ?1 AND category_id = 'transfer'",
+        params![peer],
+    )?;
+    crate::rules::apply_to(conn, &[peer.to_string()])?;
     Ok(())
 }
 
@@ -688,7 +824,226 @@ pub mod tests {
             contract_id: None,
             status: None,
             transfer_account_id: None,
+            name: None,
         }
+    }
+
+    fn edit(tx: &Transaction) -> TransactionInput {
+        TransactionInput {
+            id: Some(tx.id.clone()),
+            account_id: tx.account_id.clone(),
+            date: tx.date.clone(),
+            value_date: tx.value_date.clone(),
+            amount_cents: tx.amount_cents,
+            counterparty: tx.counterparty.clone(),
+            counterparty_iban: tx.counterparty_iban.clone(),
+            purpose: tx.purpose.clone(),
+            note: tx.note.clone(),
+            category_id: tx.category_id.clone(),
+            contract_id: tx.contract_id.clone(),
+            status: Some(tx.status.clone()),
+            transfer_account_id: tx.transfer_account_id.clone(),
+            name: tx.name.clone(),
+        }
+    }
+
+    fn imported(conn: &Connection, input: TransactionInput) -> Transaction {
+        let saved = save_transaction(conn, input).unwrap();
+        conn.execute(
+            "UPDATE transactions SET source = 'csv' WHERE id = ?1",
+            params![saved.id],
+        )
+        .unwrap();
+        get_transaction(conn, saved.id).unwrap()
+    }
+
+    #[test]
+    fn imported_bookings_keep_their_bank_data() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let tx = imported(
+            &conn,
+            input("giro", "2026-02-01", -890, "Café Kranich 0815"),
+        );
+        assert!(tx.imported);
+        let mut amount = edit(&tx);
+        amount.amount_cents = -900;
+        assert!(save_transaction(&conn, amount).is_err());
+        let mut recipient = edit(&tx);
+        recipient.counterparty = Some("Kranich".into());
+        assert!(save_transaction(&conn, recipient).is_err());
+        let mut category = edit(&tx);
+        category.category_id = Some("hobbies".into());
+        let saved = save_transaction(&conn, category).unwrap();
+        assert_eq!(saved.category_id.as_deref(), Some("hobbies"));
+        assert_eq!(saved.amount_cents, -890);
+    }
+
+    #[test]
+    fn renaming_a_booking_names_the_others_from_that_recipient() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let first = save_transaction(
+            &conn,
+            input("giro", "2026-02-01", -890, "Café Kranich 0815"),
+        )
+        .unwrap();
+        let second = save_transaction(
+            &conn,
+            input("giro", "2026-02-08", -1240, "CAFÉ KRANICH 0816"),
+        )
+        .unwrap();
+        let income =
+            save_transaction(&conn, input("giro", "2026-02-09", 500, "Café Kranich")).unwrap();
+        let mut renamed = edit(&first);
+        renamed.name = Some("Kranich".into());
+        let saved = save_transaction(&conn, renamed).unwrap();
+        assert_eq!(saved.name.as_deref(), Some("Kranich"));
+        assert_eq!(saved.renamed, 1);
+        assert_eq!(
+            get_transaction(&conn, second.id).unwrap().name.as_deref(),
+            Some("Kranich")
+        );
+        assert_ne!(
+            get_transaction(&conn, income.id).unwrap().name.as_deref(),
+            Some("Kranich")
+        );
+        let rule: (String, String) = conn
+            .query_row("SELECT set_name, origin FROM rules", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(rule, ("Kranich".into(), "rename".into()));
+        let again = save_transaction(&conn, edit(&saved)).unwrap();
+        assert_eq!(again.renamed, 0);
+        let mut cleared = edit(&again);
+        cleared.name = None;
+        let cleared = save_transaction(&conn, cleared).unwrap();
+        assert_ne!(cleared.name.as_deref(), Some("Kranich"));
+        assert!(cleared.name.is_some(), "falls back to the automatic name");
+    }
+
+    #[test]
+    fn bookings_without_recipient_or_purpose_keep_their_name() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let mut row = input("giro", "2026-03-31", 125, "");
+        row.counterparty = None;
+        let tx = save_transaction(&conn, row).unwrap();
+        let mut renamed = edit(&tx);
+        renamed.name = Some("Erstattung Arbeitgeber".into());
+        save_transaction(&conn, renamed).unwrap();
+        crate::rules::reapply(&conn).unwrap();
+        assert_eq!(
+            get_transaction(&conn, tx.id).unwrap().name.as_deref(),
+            Some("Erstattung Arbeitgeber")
+        );
+    }
+
+    #[test]
+    fn refunds_can_be_renamed() {
+        let conn = open_in_memory();
+        account(&conn, "pp");
+        let payment = save_transaction(
+            &conn,
+            input(
+                "pp",
+                "2026-10-16",
+                -14960,
+                "MODEHAUS NORD powered by Beispiel Payments",
+            ),
+        )
+        .unwrap();
+        let mut back = input(
+            "pp",
+            "2026-10-28",
+            14960,
+            "MODEHAUS NORD powered by Beispiel Payments",
+        );
+        back.purpose = Some("Rückzahlung".into());
+        back.category_id = Some("refunds".into());
+        let refund = save_transaction(&conn, back).unwrap();
+        crate::refunds::link_refunds(&conn, payment.id.clone(), refund.id.clone()).unwrap();
+        let refund = get_transaction(&conn, refund.id).unwrap();
+        let mut renamed = edit(&refund);
+        renamed.name = Some("Modehaus Nord".into());
+        let saved = save_transaction(&conn, renamed).unwrap();
+        assert_eq!(saved.name.as_deref(), Some("Modehaus Nord"));
+        assert_eq!(saved.category_id.as_deref(), Some("refunds"));
+    }
+
+    #[test]
+    fn renaming_adjusts_the_rule_that_names_the_booking() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let mut row = input("giro", "2026-03-01", -1200, "Kiosk Sonne");
+        row.purpose = Some("Kartenzahlung Filiale 12".into());
+        let tx = save_transaction(&conn, row).unwrap();
+        conn.execute(
+            "INSERT INTO rules (id, name, enabled, sort, match_purpose, direction, set_name, origin, created_at)
+             VALUES ('filiale', 'Filiale', 1, 1, 'Filiale 12', 'out', 'Filiale', 'manual', '')",
+            [],
+        )
+        .unwrap();
+        crate::rules::reapply(&conn).unwrap();
+        let tx = get_transaction(&conn, tx.id).unwrap();
+        assert_eq!(tx.name.as_deref(), Some("Filiale"));
+        let mut renamed = edit(&tx);
+        renamed.name = Some("Kiosk am Markt".into());
+        let saved = save_transaction(&conn, renamed).unwrap();
+        assert_eq!(saved.name.as_deref(), Some("Kiosk am Markt"));
+        let set: String = conn
+            .query_row("SELECT set_name FROM rules WHERE id = 'filiale'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(set, "Kiosk am Markt");
+        let count: i64 = conn
+            .query_row("SELECT count(*) FROM rules", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn imported_transfers_keep_the_other_side() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        account(&conn, "tagesgeld");
+        let out = imported(&conn, input("giro", "2026-03-01", -50000, "Tagesgeld"));
+        let back = imported(&conn, input("tagesgeld", "2026-03-01", 50000, "Giro"));
+        for (a, b) in [(&out.id, &back.id), (&back.id, &out.id)] {
+            conn.execute(
+                "UPDATE transactions SET transfer_peer_id = ?2, category_id = 'transfer', category_source = 'transfer' WHERE id = ?1",
+                params![a, b],
+            )
+            .unwrap();
+        }
+        let out = get_transaction(&conn, out.id).unwrap();
+        save_transaction(&conn, edit(&out)).unwrap();
+        let peer = get_transaction(&conn, back.id.clone()).unwrap();
+        assert_eq!(peer.counterparty.as_deref(), Some("Giro"));
+        assert_eq!(peer.transfer_peer_id.as_deref(), Some(out.id.as_str()));
+
+        account(&conn, "depot");
+        let mut elsewhere = edit(&out);
+        elsewhere.transfer_account_id = Some("depot".into());
+        let moved = save_transaction(&conn, elsewhere).unwrap();
+        let mirror = get_transaction(&conn, moved.transfer_peer_id.clone().unwrap()).unwrap();
+        assert_eq!(mirror.account_id, "depot");
+        assert_eq!(mirror.source, "manual");
+        let peer = get_transaction(&conn, back.id.clone()).unwrap();
+        assert_eq!(peer.transfer_peer_id, None);
+        assert_eq!(peer.counterparty.as_deref(), Some("Giro"));
+
+        let out = get_transaction(&conn, out.id).unwrap();
+        let mut expense = edit(&out);
+        expense.transfer_account_id = None;
+        expense.category_id = None;
+        save_transaction(&conn, expense).unwrap();
+        let peer = get_transaction(&conn, back.id).unwrap();
+        assert_eq!(peer.transfer_peer_id, None);
+        assert_ne!(peer.category_id.as_deref(), Some("transfer"));
+        assert_eq!(peer.amount_cents, 50000);
     }
 
     #[test]

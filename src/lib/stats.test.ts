@@ -1,11 +1,29 @@
 import { describe, expect, test } from "vitest";
-import { categoryStats, lastMonths, monthRange, savingsRate, spread, statsMonths, summarize } from "./stats";
+import { categoryStats, chartStep, groupFlow, lastMonths, monthRange, savingsRate, spread, statsMonths, summarize } from "./stats";
 
 describe("monthRange", () => {
   test("lists every month inclusive across years", () => {
     expect(monthRange("2025-11", "2026-02")).toEqual(["2025-11", "2025-12", "2026-01", "2026-02"]);
     expect(monthRange("2026-03", "2026-03")).toEqual(["2026-03"]);
     expect(monthRange("2026-04", "2026-03")).toEqual([]);
+  });
+});
+
+describe("chart grouping", () => {
+  const row = (month: string, revenue: number, expenses: number) => ({ month, revenue_cents: revenue, expenses_cents: expenses, profit_cents: revenue - expenses });
+
+  test("keeps months up to three years and groups longer ranges", () => {
+    expect(chartStep(36)).toBe("month");
+    expect(chartStep(37)).toBe("quarter");
+    expect(chartStep(96)).toBe("quarter");
+    expect(chartStep(97)).toBe("year");
+  });
+
+  test("shows the monthly average of each quarter, also for partial ones", () => {
+    const rows = [row("2024-02", 300, 100), row("2024-03", 100, 300), row("2024-04", 900, 0)];
+    expect(groupFlow(rows, "quarter")).toEqual([row("2024-Q1", 200, 200), row("2024-Q2", 900, 0)]);
+    expect(groupFlow(rows, "year")).toEqual([row("2024", 433, 133)]);
+    expect(groupFlow(rows, "month")).toBe(rows);
   });
 });
 

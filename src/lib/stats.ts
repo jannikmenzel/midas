@@ -55,6 +55,37 @@ export function statsMonths(now: Date, firstMonth: string | null): string[] {
   return firstMonth ? monthRange(firstMonth, lastFullMonth(now)) : [];
 }
 
+export type ChartStep = "month" | "quarter" | "year";
+
+export interface FlowRow {
+  month: string;
+  revenue_cents: number;
+  expenses_cents: number;
+  profit_cents: number;
+}
+
+export function chartStep(months: number): ChartStep {
+  return months > 96 ? "year" : months > 36 ? "quarter" : "month";
+}
+
+function bucket(month: string, step: ChartStep): string {
+  const [y, m] = month.split("-");
+  return step === "year" ? y : step === "quarter" ? `${y}-Q${Math.ceil(Number(m) / 3)}` : month;
+}
+
+export function groupFlow(rows: FlowRow[], step: ChartStep): FlowRow[] {
+  if (step === "month") return rows;
+  const groups = new Map<string, FlowRow[]>();
+  for (const row of rows) {
+    const key = bucket(row.month, step);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  return [...groups].map(([key, list]) => {
+    const avg = (pick: (r: FlowRow) => number) => Math.round(list.reduce((s, r) => s + pick(r), 0) / list.length);
+    return { month: key, revenue_cents: avg((r) => r.revenue_cents), expenses_cents: avg((r) => r.expenses_cents), profit_cents: avg((r) => r.profit_cents) };
+  });
+}
+
 export function lastMonths(n: number, now: Date): { from: string; to: string } {
   return { from: monthKey(new Date(now.getFullYear(), now.getMonth() - n, 1)), to: lastFullMonth(now) };
 }

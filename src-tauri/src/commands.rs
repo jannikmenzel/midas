@@ -167,7 +167,7 @@ commands! {
 
     read transactions::list_transactions(filter: TransactionFilter) -> TransactionPage, "Lists transactions, newest first, with income and expense totals for the whole filter. Every filter field is optional. search matches counterparty, purpose, note and IBAN. from and to are dates. kinds is a subset of in, out and transfer. limit defaults to 100, at most 1000; use offset to page.";
     read transactions::get_transaction(id: String) -> Transaction, "Returns one transaction.";
-    write transactions::save_transaction(input: TransactionInput) -> Transaction, "Creates a transaction (without id) or updates it (with id). amount_cents is negative for money going out. status is booked or pending. transfer_account_id books it as a transfer to another own account.";
+    write transactions::save_transaction(input: TransactionInput) -> Transaction, "Creates a transaction (without id) or updates it (with id). amount_cents is negative for money going out. status is booked or pending. transfer_account_id books it as a transfer to another own account. A new name becomes a rule for that recipient. Bank data of imported transactions (account, dates, amount, recipient, IBAN, purpose) cannot change.";
     write transactions::reset_transaction(id: String) -> (), "Clears manual category and contract locks on one transaction and reruns detection as if it had just been imported.";
     write transactions::reset_transactions(ids: Vec<String>) -> usize, "Clears manual category and contract locks on several transactions and reruns detection.";
     delete transactions::delete_transactions(ids: Vec<String>) -> usize, "Deletes transactions by id and returns how many were deleted.";

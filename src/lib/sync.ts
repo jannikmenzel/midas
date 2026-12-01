@@ -75,12 +75,16 @@ export async function syncNow(mode: SyncMode = "auto", onDownloaded?: () => void
   }
 }
 
+let firstSync: Promise<unknown> = Promise.resolve();
+
+export const afterFirstSync = () => firstSync;
+
 export function useAutoSync(onDownloaded: () => void) {
   useEffect(() => {
     const run = async () => {
       if (status.info?.configured) await syncNow("auto", onDownloaded);
     };
-    loadSyncInfo().then(run);
+    firstSync = loadSyncInfo().then(run).catch(() => {});
     const onVisibility = () => {
       if (document.visibilityState === "hidden") run();
     };

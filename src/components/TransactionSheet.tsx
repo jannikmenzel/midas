@@ -14,6 +14,7 @@ export type TransactionDraft = { new: true; account_id?: string; contract_id?: s
 export type TransactionTarget = Transaction | TransactionDraft | null;
 
 interface Form {
+  name: string;
   kind: Kind;
   amount: string;
   date: string;
@@ -31,6 +32,7 @@ interface Form {
 
 function fromTransaction(tx: Transaction): Form {
   return {
+    name: tx.name ?? "",
     kind: tx.transfer_peer_id ? "transfer" : tx.amount_cents < 0 ? "expense" : "income",
     amount: centsToInput(Math.abs(tx.amount_cents)),
     date: tx.date,
@@ -49,6 +51,7 @@ function fromTransaction(tx: Transaction): Form {
 
 function blank(accountId: string): Form {
   return {
+    name: "",
     kind: "expense",
     amount: "",
     date: todayIso(),
@@ -63,6 +66,40 @@ function blank(accountId: string): Form {
     contract_id: "",
     pending: false,
   };
+}
+
+function BankData({ tx, kind }: { tx: Transaction; kind: Kind }) {
+  const rows = [
+    { label: kind === "income" ? t("From") : t("Recipient"), value: tx.counterparty },
+    { label: "IBAN", value: tx.counterparty_iban },
+    { label: t("Purpose"), value: tx.purpose },
+  ].filter((r) => r.value);
+  return (
+    <section className="flex flex-col gap-3 rounded-lg bg-subtle px-3.5 py-3 touch:rounded-xl" aria-label={t("From the import")}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col">
+          <span className="text-xs text-muted">{t("From the import")}</span>
+          <span className="truncate text-body">{tx.account_name}</span>
+        </div>
+        <div className="flex shrink-0 flex-col items-end">
+          <Amount cents={tx.amount_cents} currency={tx.currency} className="text-title font-semibold" />
+          <span className="text-xs text-muted">{date(tx.date)}</span>
+        </div>
+      </div>
+      {rows.length > 0 && (
+        <dl className="flex flex-col gap-2 border-t border-line pt-3">
+          {rows.map((r) => (
+            <div key={r.label} className="flex flex-col">
+              <dt className="text-xs text-muted">{r.label}</dt>
+              <dd data-selectable className="text-body wrap-anywhere">
+                {r.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
 }
 
 export function TransactionSheet({
@@ -88,6 +125,8 @@ export function TransactionSheet({
   const [saving, setSaving] = useState(false);
   const open = target !== null;
   const usable = accounts.filter((a) => !a.archived);
+  const bank = Boolean(base?.imported);
+  const incoming = bank && form.kind === "transfer" && (base?.amount_cents ?? 0) > 0;
 
   const loads = useRef(0);
   const show = async (tx: Transaction) => {
@@ -128,7 +167,8 @@ export function TransactionSheet({
       });
       return;
     }
-    const start = target.transfer_peer_id && target.amount_cents > 0 ? reload(target.transfer_peer_id) : show(target);
+    const peerFirst = target.transfer_peer_id && target.source === "manual" && (target.imported || target.amount_cents > 0);
+    const start = peerFirst ? reload(target.transfer_peer_id!) : show(target);
     start.catch((e) => toast.error(errorMessage(e)));
   }, [target]);
 
@@ -154,7 +194,7 @@ export function TransactionSheet({
     const cents = parseMoney(form.amount);
     if (!cents) return toast.error(t("Enter an amount"));
     if (form.kind === "transfer" && !form.transfer_account_id) return toast.error(t("Choose the target account"));
-    const signed = form.kind === "income" ? Math.abs(cents) : -Math.abs(cents);
+    const signed = bank && base ? base.amount_cents : form.kind === "income" ? Math.abs(cents) : -Math.abs(cents);
     setSaving(true);
     try {
       const saved = await api.saveTransaction({
@@ -171,14 +211,12 @@ export function TransactionSheet({
         contract_id: form.contract_id || null,
         status: form.pending ? "pending" : "booked",
         transfer_account_id: form.kind === "transfer" ? form.transfer_account_id : null,
+        name: form.kind === "transfer" ? null : form.name.trim() || null,
       });
-      toast.success(
-        saved.learned > 0
-          ? t("Saved. {n} more from {name} sorted the same way", { n: saved.learned, name: saved.name ?? saved.counterparty ?? "" })
-          : base
-            ? t("Transaction saved")
-            : t("Transaction added"),
-      );
+      const label = saved.name ?? saved.counterparty ?? "";
+      if (saved.renamed > 0) toast.success(t("Saved. {n} more renamed to {name}", { n: saved.renamed, name: label }));
+      if (saved.learned > 0) toast.success(t("Saved. {n} more from {name} sorted the same way", { n: saved.learned, name: label }));
+      if (!saved.renamed && !saved.learned) toast.success(base ? t("Transaction saved") : t("Transaction added"));
       dataChanged();
       if (!base && !saved.transfer_peer_id) {
         setForm((f) => ({ ...blank(f.account_id), date: f.date }));
@@ -191,6 +229,29 @@ export function TransactionSheet({
       setSaving(false);
     }
   };
+
+  const typePicker = (
+    <PickSelect
+      options={[
+        { value: "expense", label: t("Expense") },
+        { value: "income", label: t("Income") },
+        { value: "transfer", label: t("Transfer") },
+      ].filter((o) => !bank || !base || o.value === "transfer" || o.value === (base.amount_cents < 0 ? "expense" : "income"))}
+      value={form.kind}
+      onChange={(v) => {
+        const k = v as Kind;
+        setForm((f) => ({ ...f, kind: k, category_id: k === "transfer" ? "transfer" : f.category_id === "transfer" ? "" : f.category_id }));
+      }}
+    />
+  );
+  const targetPicker = (
+    <PickSelect
+      value={form.transfer_account_id}
+      onChange={(v) => set("transfer_account_id", v)}
+      placeholder={t("Choose…")}
+      options={usable.filter((a) => a.id !== form.account_id).map((a) => ({ value: a.id, label: a.name, color: a.color }))}
+    />
+  );
 
   return (
     <Sheet
@@ -218,51 +279,46 @@ export function TransactionSheet({
       }
     >
       <div className="flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Field label={t("Type")} className="col-span-2 sm:col-span-1">
-            <PickSelect
-              options={[
-                { value: "expense", label: t("Expense") },
-                { value: "income", label: t("Income") },
-                { value: "transfer", label: t("Transfer") },
-              ]}
-              value={form.kind}
-              onChange={(v) => {
-                const k = v as Kind;
-                setForm((f) => ({ ...f, kind: k, category_id: k === "transfer" ? "transfer" : f.category_id === "transfer" ? "" : f.category_id }));
-              }}
-            />
+        {bank && base && <BankData tx={base} kind={base.amount_cents < 0 ? "expense" : "income"} />}
+        {base && form.kind !== "transfer" && (
+          <Field label={t("Name")}>
+            <Input value={form.name} onChange={(e) => set("name", e.target.value)} placeholder={base.counterparty ?? base.purpose ?? ""} />
           </Field>
-          <Field label={t("Amount")}>
-            <Input autoFocus inputMode="decimal" value={form.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className="tabular text-right" />
-          </Field>
-          <Field label={t("Date")}>
-            <DateInput value={form.date} onChange={(v) => set("date", v)} />
-          </Field>
-        </div>
-        <div className={cx("grid grid-cols-1 gap-3", form.kind === "transfer" && "sm:grid-cols-2")}>
-          <Field label={form.kind === "transfer" ? t("From account") : t("Account")}>
-            <PickSelect value={form.account_id} onChange={(v) => set("account_id", v)} options={usable.map((a) => ({ value: a.id, label: a.name, color: a.color }))} />
-          </Field>
-          {form.kind === "transfer" && (
-            <Field label={t("To account")}>
-              <PickSelect
-                value={form.transfer_account_id}
-                onChange={(v) => set("transfer_account_id", v)}
-                placeholder={t("Choose…")}
-                options={usable.filter((a) => a.id !== form.account_id).map((a) => ({ value: a.id, label: a.name, color: a.color }))}
-              />
+        )}
+        {bank ? (
+          <div className={cx("grid grid-cols-1 gap-3", form.kind === "transfer" && "sm:grid-cols-2")}>
+            <Field label={t("Type")}>{typePicker}</Field>
+            {form.kind === "transfer" && <Field label={incoming ? t("From account") : t("To account")}>{targetPicker}</Field>}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Field label={t("Type")} className="col-span-2 sm:col-span-1">
+                {typePicker}
+              </Field>
+              <Field label={t("Amount")}>
+                <Input autoFocus inputMode="decimal" value={form.amount} onChange={(e) => set("amount", e.target.value)} placeholder="0,00" className="tabular text-right" />
+              </Field>
+              <Field label={t("Date")}>
+                <DateInput value={form.date} onChange={(v) => set("date", v)} />
+              </Field>
+            </div>
+            <div className={cx("grid grid-cols-1 gap-3", form.kind === "transfer" && "sm:grid-cols-2")}>
+              <Field label={form.kind === "transfer" ? t("From account") : t("Account")}>
+                <PickSelect value={form.account_id} onChange={(v) => set("account_id", v)} options={usable.map((a) => ({ value: a.id, label: a.name, color: a.color }))} />
+              </Field>
+              {form.kind === "transfer" && <Field label={t("To account")}>{targetPicker}</Field>}
+            </div>
+            <Field label={form.kind === "income" ? t("From") : t("Recipient")}>
+              <Input list={listId} value={form.counterparty} onChange={(e) => set("counterparty", e.target.value)} />
+              <datalist id={listId}>
+                {names.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
             </Field>
-          )}
-        </div>
-        <Field label={form.kind === "income" ? t("From") : t("Recipient")}>
-          <Input list={listId} value={form.counterparty} onChange={(e) => set("counterparty", e.target.value)} />
-          <datalist id={listId}>
-            {names.map((n) => (
-              <option key={n} value={n} />
-            ))}
-          </datalist>
-        </Field>
+          </>
+        )}
         <Field label={t("Category")}>
           <PickSelect value={form.category_id} onChange={(v) => set("category_id", v)} options={categoryOptions(categories, [...kinds], t("Uncategorized"))} />
         </Field>
@@ -300,9 +356,11 @@ export function TransactionSheet({
             />
           </div>
         )}
-        <Field label={t("Purpose")}>
-          <Textarea rows={2} value={form.purpose} onChange={(e) => set("purpose", e.target.value)} />
-        </Field>
+        {!bank && (
+          <Field label={t("Purpose")}>
+            <Textarea rows={2} value={form.purpose} onChange={(e) => set("purpose", e.target.value)} />
+          </Field>
+        )}
         {form.kind !== "transfer" && (
           <Field label={t("Contract")}>
             <PickSelect
