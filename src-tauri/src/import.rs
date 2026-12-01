@@ -52,6 +52,12 @@ pub struct ImportLogEntry {
     pub duplicates: i64,
 }
 
+#[derive(Debug, Serialize)]
+pub struct ImportLogPage {
+    pub items: Vec<ImportLogEntry>,
+    pub total_count: i64,
+}
+
 #[derive(Debug, Default)]
 pub struct Parsed {
     pub rows: Vec<RawTransaction>,
@@ -257,6 +263,7 @@ pub fn ingest(
     })
 }
 
+#[cfg(test)]
 pub fn list_imports(conn: &Connection) -> AppResult<Vec<ImportLogEntry>> {
     let mut stmt = conn.prepare(
         "SELECT i.id, i.account_id, a.name, i.source, i.file_name, i.created_at, i.imported, i.duplicates
@@ -276,6 +283,39 @@ pub fn list_imports(conn: &Connection) -> AppResult<Vec<ImportLogEntry>> {
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn list_imports_page(conn: &Connection, limit: i64, offset: i64) -> AppResult<ImportLogPage> {
+    let total_count: i64 = conn.query_row("SELECT COUNT(*) FROM imports", [], |r| r.get(0))?;
+    let mut stmt = conn.prepare(
+        "SELECT i.id, i.account_id, a.name, i.source, i.file_name, i.created_at, i.imported, i.duplicates
+         FROM imports i JOIN accounts a ON a.id = i.account_id
+         ORDER BY i.created_at DESC, i.id DESC
+         LIMIT ?1 OFFSET ?2",
+    )?;
+    let rows = stmt.query_map(params![limit.clamp(1, 100), offset.max(0)], |r| {
+        Ok(ImportLogEntry {
+            id: r.get(0)?,
+            account_id: r.get(1)?,
+            account_name: r.get(2)?,
+            source: r.get(3)?,
+            file_name: r.get(4)?,
+            created_at: r.get(5)?,
+            imported: r.get(6)?,
+            duplicates: r.get(7)?,
+        })
+    })?;
+    Ok(ImportLogPage {
+        items: rows.collect::<Result<_, _>>()?,
+        total_count,
+    })
+}
+
+pub fn clear_import_log(conn: &Connection) -> AppResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute("DELETE FROM imports", [])?;
+    tx.commit()?;
+    Ok(())
 }
 
 pub fn rollback_import(conn: &Connection, id: String) -> AppResult<usize> {
@@ -1205,6 +1245,12 @@ mod tests {
 
         let log = list_imports(&conn).unwrap();
         assert_eq!(log.len(), 2);
+        let first_page = list_imports_page(&conn, 1, 0).unwrap();
+        assert_eq!(first_page.total_count, 2);
+        assert_eq!(first_page.items.len(), 1);
+        let second_page = list_imports_page(&conn, 1, 1).unwrap();
+        assert_eq!(second_page.items.len(), 1);
+        assert_ne!(first_page.items[0].id, second_page.items[0].id);
         let named = log
             .iter()
             .find(|e| e.file_name.as_deref() == Some("dkb.csv"))
@@ -1223,6 +1269,34 @@ mod tests {
             .unwrap();
         assert_eq!(count, 1, "the manual booking stays");
         assert!(rollback_import(&conn, "missing".into()).is_err());
+    }
+
+    #[test]
+    fn clearing_import_log_keeps_imported_bookings() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let mapping = csv_preview(&conn, DKB.as_bytes().to_vec()).unwrap().mapping;
+        csv_import(
+            &conn,
+            "giro".into(),
+            Some("dkb.csv".into()),
+            DKB.as_bytes().to_vec(),
+            mapping,
+        )
+        .unwrap();
+
+        clear_import_log(&conn).unwrap();
+
+        assert!(list_imports(&conn).unwrap().is_empty());
+        let (transactions, detached): (i64, i64) = conn
+            .query_row(
+                "SELECT COUNT(*), SUM(import_id IS NULL) FROM transactions",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(transactions, 3);
+        assert_eq!(detached, 3);
     }
 }
 

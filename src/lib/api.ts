@@ -377,6 +377,11 @@ export interface ImportLogEntry {
   duplicates: number;
 }
 
+export interface ImportLogPage {
+  items: ImportLogEntry[];
+  total_count: number;
+}
+
 export interface ReviewSample {
   date: string;
   amount_cents: number;
@@ -689,6 +694,8 @@ export const api = {
   tradeCsvPreview: (bytes: number[]) => invoke<TradePreview>("trade_csv_preview", { bytes }),
   tradeCsvImport: (accountId: string, bytes: number[], mapping: TradeMapping) => invoke<ImportResult>("trade_csv_import", { accountId, bytes, mapping }),
   listImports: () => invoke<ImportLogEntry[]>("list_imports"),
+  listImportsPage: (limit: number, offset: number) => invoke<ImportLogPage>("list_imports_page", { limit, offset }),
+  clearImportLog: () => invoke<void>("clear_import_log"),
   rollbackImport: (id: string) => invoke<number>("rollback_import", { id }),
 
   reviewQueue: () => invoke<ReviewCard[]>("review_queue"),

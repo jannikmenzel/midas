@@ -11,7 +11,7 @@ use crate::depot_import::{TradeDraft, TradeMapping, TradePreview};
 use crate::detect::Suggestion;
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
-use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportLogEntry, ImportResult};
+use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportLogPage, ImportResult};
 use crate::networth::{NetWorth, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
 use crate::review::{ReviewCard, ReviewDecision};
@@ -196,7 +196,8 @@ commands! {
     app depot_import::trade_csv_preview(bytes: Vec<u8>) -> TradePreview, "Reads a broker CSV.";
     app depot_import::trade_csv_import(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> ImportResult, "Imports a broker CSV.";
     app depot_import::trade_csv_draft(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> TradeDraft, "Previews a broker import.";
-    app import::list_imports() -> Vec<ImportLogEntry>, "Lists bank and broker imports with file name, account, counts and time. Newest first.";
+    app import::list_imports_page(limit: i64, offset: i64) -> ImportLogPage, "Lists a page of bank and broker imports with file name, account, counts and time, newest first.";
+    app import::clear_import_log() -> (), "Clears the import log without deleting imported bookings.";
     app import::rollback_import(id: String) -> usize, "Deletes all bookings and orders from one import and returns how many were removed.";
 
     read contracts::list_contracts() -> Vec<Contract>, "Lists contracts such as subscriptions, fixed costs and regular income, with frequency, next due date and monthly amount. amount_cents is negative for costs.";

@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- The import log can be cleared. Imported bookings stay
+
+### Changed
+
+- The import log loads the five latest imports first. On desktop it scrolls inside its card and loads more on the way, on phones "Show more" loads the next ones
+- On narrow windows "Undo import" only shows its icon
+
 ## [0.5.1] - 2026-12-01
 
 ### Added

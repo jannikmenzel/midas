@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Plus, Wand2 } from "lucide-react";
 import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type ImportLogEntry, type McpAccess, type McpSetup, type Rule, type RuleInput } from "../lib/api";
 import { centsToInput, iban, money, parseMoney, relativeTime } from "../lib/format";
 import { useAsync, useQuery } from "../lib/hooks";
-import { queries, type Query } from "../lib/queries";
+import { IMPORTS_PAGE_SIZE, queries, type Query } from "../lib/queries";
+import { useDesktop } from "../lib/platform";
 import { LANGUAGES, lang, t } from "../lib/i18n";
 import { ACCOUNT_KINDS, categoryName, categoryOptions, COLORS } from "../lib/labels";
 import { dataChanged, notifyUpdateChecked, useApp, useDataChanged, type Theme } from "../lib/nav";
@@ -372,7 +373,7 @@ function ImportLogRow({ log }: { log: ImportLogEntry }) {
     }
   };
   return (
-    <li className="flex items-center gap-3 py-2.5">
+    <li className="flex h-14 shrink-0 items-center gap-3 px-4">
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body font-medium">{log.file_name || (log.source === "broker" ? t("Broker CSV") : t("Bank CSV"))}</span>
         <span className="block truncate text-xs text-muted">
@@ -380,7 +381,7 @@ function ImportLogRow({ log }: { log: ImportLogEntry }) {
           {log.duplicates > 0 && ` · ${t("{n} duplicates", { n: log.duplicates })}`}
         </span>
       </span>
-      <DeleteButton size="sm" label={t("Undo import")} onConfirm={rollback} />
+      <DeleteButton size="sm" label={t("Undo import")} onConfirm={rollback} collapse />
     </li>
   );
 }
@@ -388,8 +389,60 @@ function ImportLogRow({ log }: { log: ImportLogEntry }) {
 function Accounts() {
   const accounts = useData(queries.accounts());
   const imports = useData(queries.imports());
+  const toast = useToast();
   const [sheet, setSheet] = useState<AccountTarget>(null);
+  const [olderImports, setOlderImports] = useState<ImportLogEntry[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const desktop = useDesktop();
+  const importScroller = useRef<HTMLDivElement>(null);
+  const importMore = useRef<HTMLDivElement>(null);
+  const loadingMoreRef = useRef(false);
+  const pageVersion = useRef(0);
   const list = accounts.data ?? [];
+  const importLogs = [...(imports.data?.items ?? []), ...olderImports];
+  const hasMoreImports = Boolean(imports.data && importLogs.length < imports.data.total_count);
+
+  useEffect(() => {
+    pageVersion.current++;
+    setOlderImports([]);
+  }, [imports.data]);
+
+  const loadMoreImports = useCallback(async () => {
+    if (!hasMoreImports || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const version = pageVersion.current;
+    try {
+      const page = await api.listImportsPage(IMPORTS_PAGE_SIZE, importLogs.length);
+      if (pageVersion.current === version) setOlderImports((logs) => [...logs, ...page.items]);
+    } catch (e) {
+      if (pageVersion.current === version) toast.error(errorMessage(e));
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [hasMoreImports, importLogs.length, toast]);
+
+  const clearImportLog = async () => {
+    try {
+      await api.clearImportLog();
+      dataChanged();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+
+  useEffect(() => {
+    const root = importScroller.current;
+    const sentinel = importMore.current;
+    if (!desktop || !root || !sentinel || !hasMoreImports || loadingMore || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) void loadMoreImports();
+    }, { root });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [desktop, hasMoreImports, loadingMore, loadMoreImports]);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
@@ -420,18 +473,45 @@ function Accounts() {
           </ul>
         )}
       </Card>
-      <Card title={t("Import log")}>
-        <div className="flex flex-col gap-4 p-4">
-          {imports.data === null ? null : imports.data.length ? (
-            <ul className="divide-y divide-line">
-              {imports.data.map((log) => (
-                <ImportLogRow key={log.id} log={log} />
-              ))}
-            </ul>
-          ) : (
-            <Empty title={t("No imports yet")} />
-          )}
-        </div>
+      <Card
+        title={t("Import log")}
+        actions={Boolean(imports.data?.total_count) && (
+          <DeleteButton
+            size="sm"
+            label={t("Clear")}
+            onConfirm={clearImportLog}
+            variant="secondary"
+            icon={null}
+            armedClassName=""
+          />
+        )}
+      >
+        {imports.data === null ? null : importLogs.length ? (
+          <>
+            <div ref={importScroller} className="md:max-h-[17.5rem] md:overflow-y-auto md:overscroll-contain">
+              <ul className="divide-y divide-line">
+                {importLogs.map((log) => (
+                  <ImportLogRow key={log.id} log={log} />
+                ))}
+              </ul>
+              <div ref={importMore} className="hidden h-px md:block" />
+            </div>
+            {hasMoreImports && !desktop && (
+              <div className="flex justify-center border-t border-line p-4">
+                <Button onClick={() => void loadMoreImports()} loading={loadingMore} className="w-full sm:w-auto">
+                  {t("Show more ({n} left)", { n: imports.data!.total_count - importLogs.length })}
+                </Button>
+              </div>
+            )}
+            {loadingMore && desktop && (
+              <span role="status" className="block border-t border-line py-2 text-center text-xs text-muted">
+                {t("Loading…")}
+              </span>
+            )}
+          </>
+        ) : (
+          <Empty title={t("No imports yet")} />
+        )}
       </Card>
       <AccountSheet target={sheet} onClose={() => setSheet(null)} />
     </div>

@@ -8,6 +8,8 @@ export interface Query<T> {
 
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
+export const IMPORTS_PAGE_SIZE = 5;
+
 export function cashflowStart(): Date {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth() - 11, 1);
@@ -17,7 +19,7 @@ export const queries = {
   accounts: () => ({ key: "accounts", fn: () => api.listAccounts() }),
   categories: () => ({ key: "categories", fn: () => api.listCategories() }),
   rules: () => ({ key: "rules", fn: () => api.listRules() }),
-  imports: () => ({ key: "imports", fn: () => api.listImports() }),
+  imports: () => ({ key: "imports", fn: () => api.listImportsPage(IMPORTS_PAGE_SIZE, 0) }),
   netWorth: () => ({ key: "net_worth", fn: () => api.netWorth() }),
   history: (range: Range) => ({ key: `net_worth_history:${range}`, fn: () => api.netWorthHistory(range) }),
   portfolio: () => ({ key: "portfolio", fn: () => api.portfolio() }),

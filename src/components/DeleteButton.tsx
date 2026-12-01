@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
+import type { ReactNode } from "react";
 import { t } from "../lib/i18n";
 import { isTouch } from "../lib/platform";
 import { Button, cx } from "./ui";
@@ -33,22 +34,28 @@ export function DeleteButton({
   label = t("Delete"),
   size = "md",
   collapse,
+  variant = "danger",
+  icon = <Trash2 className="size-3.5" />,
+  armedClassName = ARMED,
 }: {
   onConfirm: () => void | Promise<void>;
   label?: string;
   size?: "sm" | "md";
   collapse?: boolean;
+  variant?: "primary" | "secondary" | "ghost" | "danger";
+  icon?: ReactNode | null;
+  armedClassName?: string;
 }) {
   const { armed, busy, press } = useConfirm(onConfirm);
   return (
     <Button
-      variant="danger"
+      variant={variant}
       size={size}
       collapse={collapse}
       loading={busy}
-      icon={<Trash2 className="size-3.5" />}
+      icon={icon}
       title={armed ? again() : undefined}
-      className={cx(armed && ARMED)}
+      className={cx(armed && armedClassName)}
       onClick={press}
     >
       <span className="grid">
