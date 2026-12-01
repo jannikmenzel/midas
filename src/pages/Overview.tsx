@@ -39,11 +39,13 @@ function SpendingCard() {
   const total = items.reduce((s, i) => s + i.cents, 0);
   const max = Math.max(1, ...items.map((i) => i.cents));
   return (
-    <Card title={t("Spending this month")} actions={<span className="tabular text-xs text-muted">{money(total)}</span>}>
+    <Card className="flex flex-col" title={t("Spending this month")} actions={<span className="tabular text-xs text-muted">{money(total)}</span>}>
       {!spend.data ? (
         <Skeleton rows={5} />
       ) : items.length === 0 ? (
-        <Empty title={t("No spending yet this month")} />
+        <div className="flex flex-1 flex-col justify-center">
+          <Empty title={t("No spending yet this month")} />
+        </div>
       ) : (
         <ul className="py-1">
           {items.slice(0, 7).map((i) => (
