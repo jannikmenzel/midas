@@ -1,10 +1,11 @@
-import { useEffect, useId, useState } from "react";
-import { api, errorMessage, type Account, type Category, type Contract, type Transaction } from "../lib/api";
-import { centsToInput, parseMoney, todayIso } from "../lib/format";
+import { useEffect, useId, useRef, useState } from "react";
+import { Plus, RotateCcw, Unlink } from "lucide-react";
+import { api, canResetTransaction, errorMessage, type Account, type Category, type Contract, type Transaction } from "../lib/api";
+import { centsToInput, date, money, parseMoney, todayIso } from "../lib/format";
 import { t } from "../lib/i18n";
 import { categoryOptions } from "../lib/labels";
-import { dataChanged } from "../lib/nav";
-import { Button, cx, DateInput, Field, Input, PickSelect, Sheet, Textarea, useToast } from "./ui";
+import { dataChanged, useApp } from "../lib/nav";
+import { Amount, Button, cx, DateInput, Field, IconButton, Input, PickSelect, Sheet, Textarea, useToast } from "./ui";
 import { DeleteButton } from "./DeleteButton";
 
 type Kind = "expense" | "income" | "transfer";
@@ -76,8 +77,11 @@ export function TransactionSheet({
   onClose: () => void;
 }) {
   const toast = useToast();
+  const { go } = useApp();
   const listId = useId();
   const [base, setBase] = useState<Transaction | null>(null);
+  const [peer, setPeer] = useState<Transaction | null>(null);
+  const [candidates, setCandidates] = useState<Transaction[]>([]);
   const [form, setForm] = useState<Form>(blank(""));
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [names, setNames] = useState<string[]>([]);
@@ -85,12 +89,36 @@ export function TransactionSheet({
   const open = target !== null;
   const usable = accounts.filter((a) => !a.archived);
 
+  const loads = useRef(0);
+  const show = async (tx: Transaction) => {
+    const id = ++loads.current;
+    const refund = tx.amount_cents > 0;
+    const [linked, page] = await Promise.all([
+      tx.refund_peer_id ? api.getTransaction(tx.refund_peer_id) : Promise.resolve(null),
+      api.listTransactions({ kinds: [refund ? "out" : "in"], account_ids: [tx.account_id], ...(refund ? { to: tx.date } : { from: tx.date }), limit: 1000 }),
+    ]);
+    if (id !== loads.current) return;
+    const size = Math.abs(tx.amount_cents);
+    setBase(tx);
+    setForm(fromTransaction(tx));
+    setPeer(linked);
+    setCandidates(
+      page.items.filter(
+        (i) => i.id !== tx.id && !i.refund_peer_id && i.currency === tx.currency && (refund ? Math.abs(i.amount_cents) >= size : Math.abs(i.amount_cents) <= size),
+      ),
+    );
+  };
+  const reload = async (id: string) => show(await api.getTransaction(id));
+
   useEffect(() => {
     if (!target) return;
     api.listContracts().then(setContracts).catch(() => setContracts([]));
     api.counterparties().then(setNames).catch(() => setNames([]));
     if ("new" in target) {
+      loads.current++;
       setBase(null);
+      setPeer(null);
+      setCandidates([]);
       setForm({
         ...blank(target.account_id ?? usable[0]?.id ?? ""),
         ...(target.amount_cents ? { kind: target.amount_cents < 0 ? "expense" : "income", amount: centsToInput(Math.abs(target.amount_cents)) } : {}),
@@ -100,16 +128,27 @@ export function TransactionSheet({
       });
       return;
     }
-    const load = async () => {
-      const tx = target.transfer_peer_id && target.amount_cents > 0 ? await api.getTransaction(target.transfer_peer_id) : target;
-      setBase(tx);
-      setForm(fromTransaction(tx));
-    };
-    load().catch((e) => toast.error(errorMessage(e)));
+    const start = target.transfer_peer_id && target.amount_cents > 0 ? reload(target.transfer_peer_id) : show(target);
+    start.catch((e) => toast.error(errorMessage(e)));
   }, [target]);
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
   const kinds = form.kind === "transfer" ? (["transfer"] as const) : form.kind === "expense" ? (["expense", "transfer"] as const) : (["income", "transfer"] as const);
+
+  const act = async (action: Promise<unknown>, done: string) => {
+    if (!base) return;
+    try {
+      await action;
+      await reload(base.id);
+      dataChanged();
+      toast.success(done);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const linkRefund = (id: string) => base && act(api.linkRefunds(base.id, id), t("Refund linked"));
+  const unlinkRefund = () => base && act(api.unlinkRefund(base.id), t("Refund unlinked"));
+  const reset = () => base && act(api.resetTransaction(base.id), t("Reset to import state"));
 
   const save = async () => {
     const cents = parseMoney(form.amount);
@@ -135,7 +174,7 @@ export function TransactionSheet({
       });
       toast.success(
         saved.learned > 0
-          ? t("Saved. {n} more from {name} sorted the same way", { n: saved.learned, name: saved.counterparty ?? "" })
+          ? t("Saved. {n} more from {name} sorted the same way", { n: saved.learned, name: saved.name ?? saved.counterparty ?? "" })
           : base
             ? t("Transaction saved")
             : t("Transaction added"),
@@ -157,7 +196,7 @@ export function TransactionSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title={base ? (base.counterparty ?? t("Transaction")) : t("New transaction")}
+      title={base ? (base.name ?? base.counterparty ?? t("Transaction")) : t("New transaction")}
       footer={
         <>
           {base && (
@@ -227,17 +266,74 @@ export function TransactionSheet({
         <Field label={t("Category")}>
           <PickSelect value={form.category_id} onChange={(v) => set("category_id", v)} options={categoryOptions(categories, [...kinds], t("Uncategorized"))} />
         </Field>
+        {base && !base.transfer_peer_id && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-muted">{t("Linked refund")}</span>
+            {peer && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line px-3 py-2 text-left text-body hover:bg-subtle"
+                  onClick={() => show(peer).catch((e) => toast.error(errorMessage(e)))}
+                >
+                  <RotateCcw className="size-4 shrink-0 text-muted" />
+                  <span className="min-w-0 flex-1 truncate">{`${date(peer.date)} - ${peer.name ?? peer.counterparty ?? peer.purpose ?? t("Transaction")}`}</span>
+                  <Amount cents={peer.amount_cents} currency={peer.currency} className="shrink-0 text-muted" />
+                </button>
+                <IconButton label={t("Unlink refund")} onClick={unlinkRefund}>
+                  <Unlink className="size-4" />
+                </IconButton>
+              </div>
+            )}
+            <PickSelect
+              aria-label={t("Link refund…")}
+              value=""
+              placeholder={t("Link refund…")}
+              options={candidates.map((c) => ({
+                value: c.id,
+                label: c.name ?? c.counterparty ?? c.purpose ?? t("Transaction"),
+                description: date(c.date),
+                trailing: money(c.amount_cents, c.currency, { sign: true }),
+                color: c.category_color,
+              }))}
+              onChange={linkRefund}
+            />
+          </div>
+        )}
         <Field label={t("Purpose")}>
           <Textarea rows={2} value={form.purpose} onChange={(e) => set("purpose", e.target.value)} />
         </Field>
-        {form.kind !== "transfer" && contracts.length > 0 && (
+        {form.kind !== "transfer" && (
           <Field label={t("Contract")}>
             <PickSelect
               value={form.contract_id}
-              onChange={(v) => set("contract_id", v)}
-              options={[{ value: "", label: t("None") }, ...contracts.map((c) => ({ value: c.id, label: c.name, description: c.match_counterparty }))]}
+              onChange={(v) => {
+                if (v !== "__new__") return set("contract_id", v);
+                const cents = parseMoney(form.amount) ?? 0;
+                const draft = {
+                  name: base?.name || form.counterparty || form.purpose || t("New contract"),
+                  match_counterparty: form.counterparty || null,
+                  amount_cents: form.kind === "income" ? Math.abs(cents) : -Math.abs(cents),
+                  account_id: form.account_id || null,
+                  category_id: form.category_id || null,
+                  first_due: form.date || todayIso(),
+                  note: form.purpose || null,
+                };
+                onClose();
+                go("contracts", { new: "1", draft: JSON.stringify(draft) });
+              }}
+              options={[
+                { value: "", label: t("None") },
+                { value: "__new__", label: t("New contract"), icon: <Plus className="size-5 shrink-0 text-muted" /> },
+                ...contracts.map((c) => ({ value: c.id, label: c.name, description: c.match_counterparty })),
+              ]}
             />
           </Field>
+        )}
+        {base && canResetTransaction(base) && (
+          <Button variant="secondary" size="sm" icon={<RotateCcw className="size-3.5" />} onClick={reset} className="self-start">
+            {t("Reset to import state")}
+          </Button>
         )}
       </div>
     </Sheet>

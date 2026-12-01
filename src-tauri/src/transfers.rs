@@ -71,11 +71,12 @@ pub fn link_new(conn: &Connection, ids: &[String]) -> AppResult<usize> {
     let accounts = own_accounts(conn)?;
     let own = |id: &str| accounts.iter().find(|a| a.id == id);
     let mut one = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM transactions WHERE id = ?1 AND transfer_peer_id IS NULL"
+        "SELECT {COLUMNS} FROM transactions WHERE id = ?1 AND transfer_peer_id IS NULL AND refund_peer_id IS NULL"
     ))?;
     let mut others = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM transactions
-         WHERE account_id <> ?1 AND amount_cents = ?2 AND transfer_peer_id IS NULL AND date BETWEEN ?3 AND ?4
+         WHERE account_id <> ?1 AND amount_cents = ?2 AND transfer_peer_id IS NULL AND refund_peer_id IS NULL
+           AND date BETWEEN ?3 AND ?4
          ORDER BY abs(julianday(date) - julianday(?5)), id"
     ))?;
     let mut linked = 0;
@@ -105,8 +106,9 @@ pub fn link_new(conn: &Connection, ids: &[String]) -> AppResult<usize> {
         if let Some(u) = found {
             for (a, b) in [(&t.id, &u.id), (&u.id, &t.id)] {
                 conn.execute(
-                    "UPDATE transactions SET transfer_peer_id = ?2, contract_id = NULL,
-                         category_id = CASE WHEN category_locked = 1 THEN category_id ELSE 'transfer' END
+                    "UPDATE transactions SET transfer_peer_id = ?2, contract_id = NULL, rule_id = NULL,
+                         category_id = CASE WHEN category_locked = 1 THEN category_id ELSE 'transfer' END,
+                         category_source = CASE WHEN category_locked = 1 THEN 'manual' ELSE 'transfer' END
                      WHERE id = ?1",
                     params![a, b],
                 )?;

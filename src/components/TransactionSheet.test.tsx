@@ -1,0 +1,132 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Transaction } from "../lib/api";
+import { AppContext } from "../lib/nav";
+import { ToastProvider } from "./ui";
+import { TransactionSheet } from "./TransactionSheet";
+
+const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties } = vi.hoisted(() => ({
+  store: new Map<string, Transaction>(),
+  getTransaction: vi.fn(),
+  listTransactions: vi.fn(),
+  linkRefunds: vi.fn(),
+  unlinkRefund: vi.fn(),
+  resetTransaction: vi.fn(),
+  listContracts: vi.fn(async () => []),
+  counterparties: vi.fn(async () => []),
+}));
+
+vi.mock("../lib/api", async (original) => {
+  const mod = await original<typeof import("../lib/api")>();
+  return { ...mod, api: { ...mod.api, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties } };
+});
+
+const app = {
+  route: "transactions",
+  params: {},
+  go: () => {},
+  settings: {},
+  reloadSettings: async () => {},
+  theme: "system",
+  setTheme: () => {},
+  openSearch: () => {},
+} as never;
+
+function show(target: Transaction) {
+  render(
+    <AppContext.Provider value={app}>
+      <ToastProvider>
+        <TransactionSheet target={target} accounts={[]} categories={[]} onClose={() => {}} />
+      </ToastProvider>
+    </AppContext.Provider>,
+  );
+}
+
+const tx = (id: string, amount_cents: number, counterparty: string, refund_peer_id: string | null = null) =>
+  ({ id, date: "2026-03-01", amount_cents, currency: "EUR", counterparty, refund_peer_id, status: "booked" }) as Transaction;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  store.clear();
+  getTransaction.mockImplementation(async (id: string) => store.get(id));
+  listTransactions.mockImplementation(async () => ({
+    items: [...store.values()],
+    total_count: store.size,
+    excluded_count: 0,
+    income_cents: 0,
+    expense_cents: 0,
+  }));
+  linkRefunds.mockImplementation(async (first: string, second: string) => {
+    store.set(first, { ...store.get(first)!, refund_peer_id: second });
+    store.set(second, { ...store.get(second)!, refund_peer_id: first });
+  });
+  unlinkRefund.mockImplementation(async (id: string) => {
+    const peer = store.get(id)?.refund_peer_id;
+    store.set(id, { ...store.get(id)!, refund_peer_id: null });
+    if (peer) store.set(peer, { ...store.get(peer)!, refund_peer_id: null });
+  });
+});
+
+describe("refund links", () => {
+  it("shows the paired booking and opens it", async () => {
+    const refund = tx("r1", 500, "Shop Erstattung", "p1");
+    const payment = tx("p1", -500, "Shop", "r1");
+    store.set("r1", refund);
+    store.set("p1", payment);
+
+    show(refund);
+
+    const link = await screen.findByRole("button", { name: /Shop/ });
+    expect(getTransaction).toHaveBeenCalledWith("p1");
+    fireEvent.click(link);
+    expect(await screen.findByRole("button", { name: /Shop Erstattung/ })).toBeTruthy();
+  });
+
+  it("links a chosen booking and unlinks it again", async () => {
+    const refund = tx("r1", 500, "Shop Erstattung");
+    const payment = tx("p1", -500, "Shop");
+    store.set("r1", refund);
+    store.set("p1", payment);
+    for (let i = 1; i <= 9; i++) store.set(`x${i}`, tx(`x${i}`, -600 - i, `Other ${i}`));
+
+    show(refund);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Link refund…" }));
+    fireEvent.change(await screen.findByPlaceholderText("Search…"), { target: { value: "Shop" } });
+    const options = await screen.findByRole("listbox");
+    expect(within(options).queryByText("Other 1")).toBeNull();
+    fireEvent.click(within(options).getByRole("button", { name: /Shop/ }));
+    expect(linkRefunds).toHaveBeenCalledWith("r1", "p1");
+    expect(await screen.findByRole("button", { name: /Shop/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Unlink refund" }));
+    expect(unlinkRefund).toHaveBeenCalledWith("r1");
+    expect(await screen.findByRole("button", { name: "Link refund…" })).toBeTruthy();
+  });
+});
+
+describe("reset", () => {
+  it("resets the booking to its import state", async () => {
+    const booking = { ...tx("b1", 35000, "Freiwilligendienst Nord e.V."), contract_id: "old", contract_locked: true };
+    store.set("b1", booking);
+    resetTransaction.mockImplementation(async (id: string) => {
+      store.set(id, { ...store.get(id)!, contract_id: "pocket" });
+    });
+
+    show(booking);
+    fireEvent.click(await screen.findByRole("button", { name: "Reset to import state" }));
+
+    expect(resetTransaction).toHaveBeenCalledWith("b1");
+    expect(await screen.findByText("Reset to import state", { selector: "span[data-selectable]" })).toBeTruthy();
+  });
+
+  it("hides reset for an unchanged booking", async () => {
+    const booking = tx("b2", -1000, "Unchanged Shop");
+    store.set("b2", booking);
+
+    show(booking);
+
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset to import state" })).toBeNull();
+  });
+});
