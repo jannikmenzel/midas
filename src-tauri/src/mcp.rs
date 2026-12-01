@@ -323,6 +323,7 @@ mod tests {
             "save_contract",
             "portfolio",
             "net_worth_history",
+            "relink_refunds",
         ] {
             assert!(names.iter().any(|n| n == name), "{name} is exposed");
         }
@@ -388,6 +389,47 @@ mod tests {
         assert_eq!(r["isError"], true);
         assert!(r["content"][0]["text"].as_str().unwrap().contains("iban"));
         call_json(&s, "save_account", json!({ "input": account(id.as_str()) }));
+    }
+
+    #[test]
+    fn relink_refunds_links_bookings_created_via_mcp() {
+        let s = state();
+        let account = call_json(&s, "save_account", json!({ "input": account(None) }));
+        let tx = |date: &str, amount: i64| {
+            json!({
+                "id": null, "account_id": account, "date": date, "value_date": null,
+                "amount_cents": amount, "counterparty": "Beispiel Shop", "counterparty_iban": null,
+                "purpose": null, "note": null, "category_id": null, "contract_id": null,
+                "status": "booked", "transfer_account_id": null,
+            })
+        };
+        let payment = call_json(
+            &s,
+            "save_transaction",
+            json!({ "input": tx("2026-03-01", -700) }),
+        );
+        let refund = call_json(
+            &s,
+            "save_transaction",
+            json!({ "input": tx("2026-03-10", 700) }),
+        );
+        let linked = call_json(&s, "get_transaction", json!({ "id": refund["id"] }));
+        assert_eq!(linked["refund_peer_id"], payment["id"]);
+        s.conn()
+            .unwrap()
+            .execute(
+                "UPDATE transactions SET refund_peer_id = NULL WHERE id IN (?1, ?2)",
+                rusqlite::params![
+                    payment["id"].as_str().unwrap(),
+                    refund["id"].as_str().unwrap()
+                ],
+            )
+            .unwrap();
+        assert_eq!(call_json(&s, "relink_refunds", json!({})).as_u64(), Some(1));
+        let linked = call_json(&s, "get_transaction", json!({ "id": refund["id"] }));
+        assert_eq!(linked["refund_peer_id"], payment["id"]);
+        assert_eq!(linked["category_id"], "refunds");
+        assert_eq!(call_json(&s, "relink_refunds", json!({})).as_u64(), Some(0));
     }
 
     #[test]

@@ -11,9 +11,10 @@ use crate::depot_import::{TradeDraft, TradeMapping, TradePreview};
 use crate::detect::Suggestion;
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
-use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportResult};
+use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportLogEntry, ImportResult};
 use crate::networth::{NetWorth, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
+use crate::review::{ReviewCard, ReviewDecision};
 use crate::rules::{Rule, RuleInput};
 use crate::settings::{McpAccess, Settings};
 use crate::transactions::{
@@ -158,7 +159,7 @@ commands! {
 
     read accounts::list_accounts() -> Vec<Account>, "Lists all accounts with kind, institution, IBAN, currency and current balance. Archived accounts have archived = true.";
     write accounts::save_account(input: AccountInput) -> String, "Creates an account (without id) or updates it (with id) and returns its id. kind is checking, savings, credit_card, cash, depot, crypto, loan, property, vehicle or other. color is a hex color such as #4f7a8a.";
-    delete accounts::delete_account(id: String) -> (), "Deletes an account together with its transactions, orders, value entries, imports and the rules limited to it.";
+    delete accounts::delete_account(id: String) -> (), "Deletes an account together with its transactions, orders, value entries and the rules limited to it.";
 
     read categories::list_categories() -> Vec<Category>, "Lists all categories with parent, kind (expense, income or transfer), color and number of transactions.";
     write categories::save_category(input: CategoryInput) -> String, "Creates a category (without id) or updates it (with id) and returns its id. kind is expense, income or transfer. parent_id is a main category of the same kind, or null for a main category.";
@@ -167,6 +168,8 @@ commands! {
     read transactions::list_transactions(filter: TransactionFilter) -> TransactionPage, "Lists transactions, newest first, with income and expense totals for the whole filter. Every filter field is optional. search matches counterparty, purpose, note and IBAN. from and to are dates. kinds is a subset of in, out and transfer. limit defaults to 100, at most 1000; use offset to page.";
     read transactions::get_transaction(id: String) -> Transaction, "Returns one transaction.";
     write transactions::save_transaction(input: TransactionInput) -> Transaction, "Creates a transaction (without id) or updates it (with id). amount_cents is negative for money going out. status is booked or pending. transfer_account_id books it as a transfer to another own account.";
+    write transactions::reset_transaction(id: String) -> (), "Clears manual category and contract locks on one transaction and reruns detection as if it had just been imported.";
+    write transactions::reset_transactions(ids: Vec<String>) -> usize, "Clears manual category and contract locks on several transactions and reruns detection.";
     delete transactions::delete_transactions(ids: Vec<String>) -> usize, "Deletes transactions by id and returns how many were deleted.";
     write transactions::bulk_edit(edit: BulkEdit) -> usize, "Changes many transactions at once. set_category and set_contract choose which field to change, and a null id clears it. Returns the number of changed transactions.";
     read transactions::spending_by_category(from: String, to: String) -> Vec<CategorySpend>, "Expenses per category between two dates, both included.";
@@ -176,10 +179,16 @@ commands! {
     read transactions::counterparties() -> Vec<String>, "Lists up to 300 counterparty names, most frequent first.";
 
     read rules::list_rules() -> Vec<Rule>, "Lists the rules that categorize new and imported transactions.";
-    write rules::save_rule(input: RuleInput) -> String, "Creates a rule (without id) or updates it (with id) and returns its id. A rule matches by counterparty, purpose, IBAN, account, direction (in, out or any) and amount range in cents, then sets a category.";
+    write rules::save_rule(input: RuleInput) -> String, "Creates a rule (without id) or updates it (with id) and returns its id. A rule matches by counterparty or clean name, purpose, IBAN, account, direction (in, out or any) and amount range in cents, then sets a name (set_name), a category or a contract. Rules with a purpose, IBAN, account or amount condition come before rules that only match a name.";
     delete rules::delete_rule(id: String) -> (), "Deletes a rule.";
     write rules::apply_rules() -> usize, "Runs all active rules on existing transactions and returns how many changed. Categories the user set by hand are kept.";
     read rules::preview_rule(input: RuleInput) -> i64, "Counts the existing transactions a rule would match, without saving it.";
+    read review::review_queue() -> Vec<ReviewCard>, "Lists bookings Midas is unsure about, grouped by merchant and direction, with the suggested category, up to three suggestions and a few samples. Heaviest groups first.";
+    read review::review_count() -> usize, "Counts the review cards, the groups of bookings Midas is unsure about.";
+    write review::review_decide(decision: ReviewDecision) -> usize, "Decides one review card: name is the card's pattern, direction and purpose come from the card, new_name renames the merchant, category_id sets its category, ids are the card's ids. Creates or updates a rule that also applies to future bookings, except for bookings without a name.";
+    write refunds::relink_refunds() -> usize, "Links refunds that are not linked yet to a matching payment, including bookings created outside an import. Returns the number of new links.";
+    write refunds::link_refunds(first: String, second: String) -> (), "Links one income and one expense as a refund pair by id, replacing their previous refund links. Either id may come first.";
+    write refunds::unlink_refund(id: String) -> (), "Removes the refund link of a booking and its paired booking.";
 
     app import::csv_preview(bytes: Vec<u8>) -> CsvPreview, "Reads a bank statement CSV.";
     app import::csv_import(account_id: String, file_name: Option<String>, bytes: Vec<u8>, mapping: CsvMapping) -> ImportResult, "Imports a bank statement CSV.";
@@ -187,6 +196,8 @@ commands! {
     app depot_import::trade_csv_preview(bytes: Vec<u8>) -> TradePreview, "Reads a broker CSV.";
     app depot_import::trade_csv_import(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> ImportResult, "Imports a broker CSV.";
     app depot_import::trade_csv_draft(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> TradeDraft, "Previews a broker import.";
+    app import::list_imports() -> Vec<ImportLogEntry>, "Lists bank and broker imports with file name, account, counts and time. Newest first.";
+    app import::rollback_import(id: String) -> usize, "Deletes all bookings and orders from one import and returns how many were removed.";
 
     read contracts::list_contracts() -> Vec<Contract>, "Lists contracts such as subscriptions, fixed costs and regular income, with frequency, next due date and monthly amount. amount_cents is negative for costs.";
     write contracts::save_contract(input: ContractInput) -> String, "Creates a contract (without id) or updates it (with id) and returns its id. frequency is weekly, biweekly, monthly, quarterly, half_yearly, yearly or custom with interval_days. status is active, paused or cancelled. notice_unit is days, weeks or months. Transactions whose counterparty contains match_counterparty belong to the contract.";
@@ -196,6 +207,7 @@ commands! {
     write contracts::dismiss_price_change(id: String) -> (), "Hides the price change notice of a contract.";
     read detect::contract_suggestions() -> Vec<Suggestion>, "Finds recurring payments of the last two years that are no contract yet. Dismissed suggestions are left out.";
     write detect::dismiss_suggestion(key: String) -> (), "Hides a contract suggestion for good, by its key.";
+    write detect::clear_dismissed_suggestions() -> (), "Shows hidden contract suggestions again by clearing the dismissed list.";
 
     read assets::list_securities() -> Vec<Security>, "Lists securities with ISIN, ticker symbol, kind (stock, etf, fund, bond, crypto, commodity or other) and latest price.";
     write assets::save_security(input: SecurityInput) -> String, "Creates a security (without id) or updates it (with id) and returns its id.";

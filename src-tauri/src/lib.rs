@@ -11,11 +11,15 @@ mod error;
 mod i18n;
 mod import;
 mod lock;
+mod matching;
 mod mcp;
 mod mcp_setup;
 mod migrations;
+mod names;
 mod networth;
 mod quotes;
+mod refunds;
+mod review;
 mod rules;
 mod schedule;
 mod secrets;
@@ -44,7 +48,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
         .setup(|app| {
-            let dir = app.path().app_data_dir()?;
+            let dir = sync::data_dir(app.handle())?;
             std::fs::create_dir_all(&dir)?;
             let conn = db::open(&dir.join("midas.db"))?;
             i18n::set_language(&settings::get_settings(&conn)?.language);
