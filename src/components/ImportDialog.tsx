@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileUp } from "lucide-react";
 import { api, errorMessage, type Account, type BalanceCheck, type Category, type CsvMapping, type ImportResult, type TradeMapping } from "../lib/api";
 import { t } from "../lib/i18n";
-import { dataChanged } from "../lib/nav";
+import { dataChanged, useApp } from "../lib/nav";
 import { useDebounced, useQuery } from "../lib/hooks";
 import { queries } from "../lib/queries";
 import { date, money } from "../lib/format";
@@ -36,7 +36,7 @@ const MODES = {
     hint: t("Export it from online banking. Midas recognises the columns of most German banks."),
     note: t("Transactions that were already imported are skipped. Your rules sort the new ones automatically."),
     running: t("Importing transactions…"),
-    done: (n: number) => t("{n} transactions imported", { n }),
+    done: (n: number) => (n === 1 ? t("1 transaction imported") : t("{n} transactions imported", { n })),
     accounts: ["checking", "savings", "credit_card", "cash", "depot"],
     columns: [
       { key: "date_col", label: t("Booking date") },
@@ -60,7 +60,7 @@ const MODES = {
           const c = r.category_id ? categories.get(r.category_id) : undefined;
           return {
             date: r.date,
-            title: r.counterparty ?? r.purpose ?? "–",
+            title: r.display_name ?? r.counterparty ?? r.purpose ?? "–",
             detail: c ? <CategoryBadge color={c.color}>{translated(c.name, c.builtin)}</CategoryBadge> : <span className="text-warn">{t("Uncategorized")}</span>,
             cents: r.amount_cents,
             color: c?.color ?? null,
@@ -78,7 +78,7 @@ const MODES = {
     hint: t("Export the order history from your broker. Midas recognises columns like ISIN, quantity and price."),
     note: t("Orders that were already imported are skipped. Unknown securities are added."),
     running: t("Importing orders…"),
-    done: (n: number) => t("{n} orders imported", { n }),
+    done: (n: number) => (n === 1 ? t("1 order imported") : t("{n} orders imported", { n })),
     accounts: ["depot", "crypto"],
     columns: [
       { key: "date_col", label: t("Date") },
@@ -155,6 +155,7 @@ export function ImportDialog({
   const setup = MODES[mode];
   const toast = useToast();
   const moment = useMoment();
+  const app = useApp();
   const input = useRef<HTMLInputElement>(null);
   const categories = useQuery(queries.categories());
   const [account, setAccount] = useState("");
@@ -248,8 +249,9 @@ export function ImportDialog({
           title: r.imported ? setup.done(r.imported) : t("Nothing new to import"),
           detail: [
             t("{duplicates} already there, {skipped} skipped", { duplicates: r.duplicates, skipped: r.skipped }),
-            r.contracts > 0 && t("{n} contracts detected", { n: r.contracts }),
-            r.transfers > 0 && t("{n} transfers linked", { n: r.transfers }),
+            r.contracts > 0 && (r.contracts === 1 ? t("1 contract detected") : t("{n} contracts detected", { n: r.contracts })),
+            r.transfers > 0 && (r.transfers === 1 ? t("1 transfer linked") : t("{n} transfers linked", { n: r.transfers })),
+            r.to_review > 0 && t("{n} to review", { n: r.to_review }),
           ]
             .filter(Boolean)
             .join(", "),
@@ -258,6 +260,7 @@ export function ImportDialog({
       dataChanged();
       const warning = mismatch(result.balance ?? null);
       if (warning) toast.warn(warning);
+      if (result.to_review) app.go("transactions", { ...(app.route === "transactions" ? app.params : {}), review: "1" });
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {

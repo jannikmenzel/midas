@@ -565,6 +565,11 @@ pub fn ingest(
         .map_err(|_| msg(tr!("Account not found", "Konto nicht gefunden")))?;
     let tx = conn.unchecked_transaction()?;
     let now = now_ts();
+    let import_id = new_id();
+    tx.execute(
+        "INSERT INTO imports (id, account_id, source, file_name, created_at) VALUES (?1, ?2, 'broker', NULL, ?3)",
+        params![import_id, account_id, now],
+    )?;
     let mut cache = HashMap::new();
     let securities = rows
         .iter()
@@ -585,10 +590,10 @@ pub fn ingest(
         }
         tx.execute(
             "INSERT INTO trades (id, account_id, security_id, date, kind, quantity, price_micros, amount_cents, fees_cents, taxes_cents,
-                 source, external_id, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'csv', ?11, ?12)",
+                 source, external_id, import_id, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'csv', ?11, ?12, ?13)",
             params![new_id(), account_id, security, iso(row.date), row.kind, row.quantity, row.price_micros, row.amount_cents,
-                row.fees_cents, row.taxes_cents, external, now],
+                row.fees_cents, row.taxes_cents, external, import_id, now],
         )?;
         touched.insert(security);
         imported += 1;
@@ -606,6 +611,10 @@ pub fn ingest(
             )));
         }
     }
+    tx.execute(
+        "UPDATE imports SET imported = ?2, duplicates = ?3 WHERE id = ?1",
+        params![import_id, imported, duplicates],
+    )?;
     tx.commit()?;
     Ok(ImportResult {
         imported,
@@ -622,6 +631,7 @@ pub fn trade_csv_import(
     mapping: TradeMapping,
 ) -> AppResult<ImportResult> {
     let (parsed, skipped) = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
+    crate::db::backup_before_import(conn)?;
     ingest(conn, &account_id, parsed, skipped)
 }
 
@@ -765,6 +775,23 @@ mod tests {
             .find(|h| h.name == "Apple Inc.")
             .unwrap();
         assert_eq!(apple.quantity, QTY as i64);
+    }
+
+    #[test]
+    fn broker_import_is_logged_and_can_be_rolled_back() {
+        let conn = open_in_memory();
+        depot(&conn);
+        import(&conn, SCALABLE).unwrap();
+        let log = crate::import::list_imports(&conn).unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].source, "broker");
+        assert_eq!(log[0].imported, 4);
+        assert_eq!(
+            crate::import::rollback_import(&conn, log[0].id.clone()).unwrap(),
+            4
+        );
+        assert!(list_trades(&conn, None).unwrap().is_empty());
+        assert!(crate::import::list_imports(&conn).unwrap().is_empty());
     }
 
     #[test]

@@ -17,6 +17,8 @@ pub struct RawTransaction {
     pub counterparty: Option<String>,
     pub iban: Option<String>,
     pub purpose: Option<String>,
+    pub creditor: Option<String>,
+    pub mandate: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -35,6 +37,19 @@ pub struct ImportResult {
     pub transfers: usize,
     pub other_currency: usize,
     pub balance: Option<BalanceCheck>,
+    pub to_review: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportLogEntry {
+    pub id: String,
+    pub account_id: String,
+    pub account_name: String,
+    pub source: String,
+    pub file_name: Option<String>,
+    pub created_at: String,
+    pub imported: i64,
+    pub duplicates: i64,
 }
 
 #[derive(Debug, Default)]
@@ -88,6 +103,28 @@ fn fingerprint(t: &RawTransaction, n: usize) -> String {
         .collect()
 }
 
+fn normalized(text: &str) -> String {
+    fold(text).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn name_matches(left: &str, right: &str) -> bool {
+    left == right
+        || left.starts_with(&format!("{right} "))
+        || right.starts_with(&format!("{left} "))
+}
+
+fn same_booking(row: &RawTransaction, known_name: &str, known_purpose: &str) -> bool {
+    let incoming_name = crate::names::key(row.counterparty.as_deref().unwrap_or_default());
+    let known_name = crate::names::key(known_name);
+    let same_name = !incoming_name.is_empty()
+        && !known_name.is_empty()
+        && name_matches(&incoming_name, &known_name);
+    let incoming_purpose = normalized(row.purpose.as_deref().unwrap_or_default());
+    let known_purpose = normalized(known_purpose);
+    let same_purpose = !incoming_purpose.is_empty() && incoming_purpose == known_purpose;
+    same_name || same_purpose
+}
+
 const TOLERANCE_DAYS: i64 = 3;
 
 fn duplicates(
@@ -96,18 +133,19 @@ fn duplicates(
     rows: &[RawTransaction],
 ) -> AppResult<Vec<bool>> {
     let mut stmt = conn.prepare(
-        "SELECT id FROM transactions WHERE account_id = ?1 AND amount_cents = ?2 AND date BETWEEN ?3 AND ?4
+        "SELECT id, coalesce(name, ''), coalesce(counterparty, ''), coalesce(purpose, '')
+         FROM transactions WHERE account_id = ?1 AND amount_cents = ?2 AND date BETWEEN ?3 AND ?4
          ORDER BY abs(julianday(date) - julianday(?5)), id",
     )?;
-    let mut claimed = HashSet::new();
     let mut found = vec![false; rows.len()];
+    let mut claimed = HashSet::new();
     for days in [0, TOLERANCE_DAYS] {
-        for (i, row) in rows.iter().enumerate() {
-            if found[i] {
+        let span = Duration::days(days);
+        for (row, flag) in rows.iter().zip(&mut found) {
+            if *flag {
                 continue;
             }
-            let span = Duration::days(days);
-            let ids = stmt.query_map(
+            let existing = stmt.query_map(
                 params![
                     account_id,
                     row.amount_cents,
@@ -115,11 +153,26 @@ fn duplicates(
                     iso(row.date + span),
                     iso(row.date)
                 ],
-                |r| r.get::<_, String>(0),
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                },
             )?;
-            for id in ids {
-                if claimed.insert(id?) {
-                    found[i] = true;
+            for entry in existing {
+                let (id, name, counterparty, purpose) = entry?;
+                if claimed.contains(&id) {
+                    continue;
+                }
+                if [name.as_str(), counterparty.as_str()]
+                    .iter()
+                    .any(|known| same_booking(row, known, &purpose))
+                {
+                    claimed.insert(id);
+                    *flag = true;
                     break;
                 }
             }
@@ -143,8 +196,8 @@ pub fn ingest(
         balance,
     } = parsed;
     let tx = conn.unchecked_transaction()?;
-    let import_id = new_id();
     let now = now_ts();
+    let import_id = new_id();
     tx.execute(
         "INSERT INTO imports (id, account_id, source, file_name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![import_id, account_id, source, file_name, now],
@@ -165,10 +218,10 @@ pub fn ingest(
         let id = new_id();
         let changed = tx.execute(
             "INSERT INTO transactions (id, account_id, date, value_date, amount_cents, currency, counterparty, counterparty_iban, purpose,
-                 source, external_id, import_id, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)
+                 source, external_id, creditor_id, mandate_ref, import_id, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)
              ON CONFLICT DO NOTHING",
-            params![id, account_id, iso(row.date), row.value_date.map(iso), row.amount_cents, currency, row.counterparty, row.iban, row.purpose, source, external, import_id, now],
+            params![id, account_id, iso(row.date), row.value_date.map(iso), row.amount_cents, currency, row.counterparty, row.iban, row.purpose, source, external, row.creditor, row.mandate, import_id, now],
         )?;
         if changed == 0 {
             duplicates += 1;
@@ -176,12 +229,13 @@ pub fn ingest(
             inserted.push(id);
         }
     }
-    crate::rules::apply_to(&tx, &inserted)?;
-    let transfers = crate::transfers::link_new(&tx, &inserted)?;
     tx.execute(
         "UPDATE imports SET imported = ?2, duplicates = ?3 WHERE id = ?1",
         params![import_id, inserted.len(), duplicates],
     )?;
+    crate::rules::apply_to(&tx, &inserted)?;
+    let transfers = crate::transfers::link_new(&tx, &inserted)?;
+    crate::refunds::link_new(&tx, &inserted)?;
     tx.commit()?;
     let balance = match balance {
         Some((date, file_cents)) => Some(BalanceCheck {
@@ -199,7 +253,53 @@ pub fn ingest(
         transfers,
         other_currency,
         balance,
+        to_review: crate::review::review_count(conn)?,
     })
+}
+
+pub fn list_imports(conn: &Connection) -> AppResult<Vec<ImportLogEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT i.id, i.account_id, a.name, i.source, i.file_name, i.created_at, i.imported, i.duplicates
+         FROM imports i JOIN accounts a ON a.id = i.account_id
+         ORDER BY i.created_at DESC, i.id DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ImportLogEntry {
+            id: r.get(0)?,
+            account_id: r.get(1)?,
+            account_name: r.get(2)?,
+            source: r.get(3)?,
+            file_name: r.get(4)?,
+            created_at: r.get(5)?,
+            imported: r.get(6)?,
+            duplicates: r.get(7)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn rollback_import(conn: &Connection, id: String) -> AppResult<usize> {
+    let exists: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM imports WHERE id = ?1",
+        params![id],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        return Err(msg(tr!("Import not found", "Import nicht gefunden")));
+    }
+    crate::db::backup_before_rollback(conn)?;
+    let tx = conn.unchecked_transaction()?;
+    let count: i64 = tx.query_row(
+        "SELECT (SELECT COUNT(*) FROM transactions WHERE import_id = ?1)
+              + (SELECT COUNT(*) FROM trades WHERE import_id = ?1)",
+        params![id],
+        |r| r.get(0),
+    )?;
+    tx.execute("DELETE FROM trades WHERE import_id = ?1", params![id])?;
+    tx.execute("DELETE FROM transactions WHERE import_id = ?1", params![id])?;
+    tx.execute("DELETE FROM imports WHERE id = ?1", params![id])?;
+    tx.commit()?;
+    Ok(count as usize)
 }
 
 const CP1252: [char; 32] = [
@@ -346,6 +446,8 @@ pub struct CsvMapping {
     pub status_col: Option<usize>,
     pub code_col: Option<usize>,
     pub related_col: Option<usize>,
+    pub creditor_col: Option<usize>,
+    pub mandate_col: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -358,80 +460,47 @@ pub(crate) fn has(cell: &str, words: &[&str]) -> bool {
     words.iter().any(|w| cell.contains(w))
 }
 
-const VALUE_DATE: &[&str] = &["valuta", "wertstellung", "value date"];
-const DATE: &[&str] = &["buchungstag", "buchungsdatum", "datum", "date", "buchung"];
-const AMOUNT: &[&str] = &["netto", "betrag", "amount", "umsatz", "brutto", "wert"];
-const NOT_AMOUNT: &[&str] = &[
-    "typ",
-    "art",
-    "status",
-    "währung",
-    "waehrung",
-    "currency",
-    "stellung",
-    "ursprung",
-    "auslagen",
-    "saldo",
-    "kontostand",
-    "guthaben",
-    "balance",
-    "entgelt",
-    "gebühr",
-    "gebuehr",
-    "steuer",
-    "fee",
-];
-const CURRENCY: &[&str] = &["währung", "waehrung", "currency"];
-const BALANCE: &[&str] = &["guthaben", "saldo", "kontostand", "balance"];
-const PENDING: &[&str] = &["vorgemerkt", "pending", "ausstehend"];
-const HOLDS: &[&str] = &[
-    "einbehaltung fuer offene autorisierung",
-    "rueckbuchung allgemeiner einbehaltung",
-    "account hold for open authorization",
-    "reversal of general account hold",
-];
+const COLUMNS: &str = include_str!("../data/columns.csv");
+
+fn words(role: &str) -> &'static [&'static str] {
+    static WORDS: std::sync::OnceLock<HashMap<&'static str, Vec<&'static str>>> =
+        std::sync::OnceLock::new();
+    WORDS
+        .get_or_init(|| {
+            let mut map: HashMap<&'static str, Vec<&'static str>> = HashMap::new();
+            for line in COLUMNS.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+                if let Some((role, word)) = line.split_once(';') {
+                    map.entry(role.trim()).or_default().push(word.trim());
+                }
+            }
+            map
+        })
+        .get(role)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
 
 fn amount_column(cells: &[String]) -> Option<usize> {
     cells
         .iter()
         .enumerate()
-        .filter(|(_, c)| !has(c, NOT_AMOUNT))
+        .filter(|(_, c)| !has(c, words("not_amount")))
         .filter_map(|(i, c)| {
-            let rank = AMOUNT.iter().position(|w| c.contains(w))?;
-            Some((!c.trim().starts_with(AMOUNT[rank]), rank, i))
+            let rank = words("amount").iter().position(|w| c.contains(w))?;
+            Some((!c.trim().starts_with(words("amount")[rank]), rank, i))
         })
         .min()
         .map(|(_, _, i)| i)
 }
-const DEBIT: &[&str] = &["soll", "ausgang", "debit", "lastschrift"];
-const CREDIT: &[&str] = &["haben", "eingang", "credit", "gutschrift"];
-const IBAN: &[&str] = &["iban", "kontonummer", "account number"];
-const COUNTERPARTY: &[&str] = &[
-    "empfänger",
-    "empfaenger",
-    "auftraggeber",
-    "begünstigt",
-    "beguenstigt",
-    "zahlungspflichtig",
-    "gegenpartei",
-    "payee",
-    "counterparty",
-    "name",
-];
-const PURPOSE: &[&str] = &[
-    "verwendungszweck",
-    "purpose",
-    "reference",
-    "description",
-    "beschreibung",
-];
 
 fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
     let header = rows.iter().take(30).position(|r| {
         let cells: Vec<String> = r.iter().map(|c| c.to_lowercase()).collect();
         cells.len() >= 3
-            && cells.iter().any(|c| has(c, DATE))
-            && cells.iter().any(|c| has(c, AMOUNT) || has(c, DEBIT))
+            && cells.iter().any(|c| has(c, words("date")))
+            && cells
+                .iter()
+                .any(|c| has(c, words("amount")) || has(c, words("debit")))
     });
     let mut m = CsvMapping {
         header_row: header,
@@ -439,23 +508,23 @@ fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
     };
     if let Some(h) = header {
         for (i, cell) in rows[h].iter().map(|c| c.to_lowercase()).enumerate() {
-            let slot = if has(&cell, BALANCE) || has(&cell, CURRENCY) {
+            let slot = if has(&cell, words("balance")) || has(&cell, words("currency")) {
                 continue;
-            } else if has(&cell, VALUE_DATE) {
+            } else if has(&cell, words("value_date")) {
                 &mut m.value_date_col
-            } else if has(&cell, IBAN) {
+            } else if has(&cell, words("iban")) {
                 &mut m.iban_col
-            } else if has(&cell, PURPOSE) {
+            } else if has(&cell, words("purpose")) && !has(&cell, words("mandate")) {
                 &mut m.purpose_col
-            } else if has(&cell, DATE) {
+            } else if has(&cell, words("date")) {
                 &mut m.date_col
-            } else if has(&cell, DEBIT) {
+            } else if has(&cell, words("debit")) {
                 &mut m.debit_col
-            } else if has(&cell, CREDIT) {
+            } else if has(&cell, words("credit")) {
                 &mut m.credit_col
-            } else if has(&cell, AMOUNT) {
+            } else if has(&cell, words("amount")) {
                 continue;
-            } else if has(&cell, COUNTERPARTY) {
+            } else if has(&cell, words("counterparty")) {
                 &mut m.counterparty_col
             } else {
                 continue;
@@ -468,11 +537,13 @@ fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
         let find = |words: &[&str]| cells.iter().position(|c| has(c, words));
         let exact = |words: &[&str]| cells.iter().position(|c| words.contains(&c.as_str()));
         m.amount_col = amount_column(&cells);
-        m.currency_col = find(CURRENCY);
-        m.balance_col = find(BALANCE);
-        m.status_col = find(&["status"]).or_else(|| exact(&["info"]));
-        m.code_col = exact(&["transaktionscode", "transaction id"]);
-        m.related_col = find(&["zugehöriger transaktionscode", "reference txn id"]);
+        m.currency_col = find(words("currency"));
+        m.balance_col = find(words("balance"));
+        m.status_col = find(words("status")).or_else(|| exact(words("status_exact")));
+        m.code_col = exact(words("code_exact"));
+        m.related_col = find(words("related"));
+        m.creditor_col = find(words("creditor"));
+        m.mandate_col = find(words("mandate"));
     }
     if m.amount_col.is_some() {
         m.debit_col = None;
@@ -548,7 +619,7 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             out.other_currency += 1;
             continue;
         }
-        if cell(r, m.status_col).is_some_and(|s| has(&s.to_lowercase(), PENDING)) {
+        if cell(r, m.status_col).is_some_and(|s| has(&s.to_lowercase(), words("pending"))) {
             out.skipped += 1;
             continue;
         }
@@ -577,7 +648,7 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             cell(r, m.purpose_col).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "));
         if purpose
             .as_deref()
-            .is_some_and(|p| HOLDS.iter().any(|h| fold(p).contains(h)))
+            .is_some_and(|p| words("hold").iter().any(|h| fold(p).contains(h)))
         {
             held += amount;
             out.skipped += 1;
@@ -591,6 +662,8 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
                 .or_else(|| cell(r, m.related_col).and_then(|c| names.get(&c).cloned())),
             iban: cell(r, m.iban_col).map(|i| crate::accounts::normalize_iban(&i)),
             purpose,
+            creditor: cell(r, m.creditor_col).filter(|c| c.chars().any(|ch| ch.is_ascii_digit())),
+            mandate: cell(r, m.mandate_col),
         });
     }
     out.balance = latest(&balances).map(|(date, cents)| (date, cents - held));
@@ -613,6 +686,7 @@ pub fn csv_import(
 ) -> AppResult<ImportResult> {
     let currency = account_currency(conn, &account_id)?;
     let parsed = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping, &currency)?;
+    crate::db::backup_before_import(conn)?;
     ingest(conn, &account_id, "csv", file_name, parsed)
 }
 
@@ -622,7 +696,9 @@ pub struct DraftRow {
     pub amount_cents: i64,
     pub counterparty: Option<String>,
     pub purpose: Option<String>,
+    pub display_name: Option<String>,
     pub category_id: Option<String>,
+    pub category_source: Option<String>,
     pub duplicate: bool,
 }
 
@@ -667,23 +743,28 @@ pub fn csv_draft(
     let drafts: Vec<crate::rules::Draft> = parsed
         .iter()
         .map(|r| crate::rules::Draft {
+            date: r.date,
             amount: r.amount_cents,
             counterparty: r.counterparty.as_deref(),
             purpose: r.purpose.as_deref(),
             iban: r.iban.as_deref(),
+            creditor: r.creditor.as_deref(),
+            mandate: r.mandate.as_deref(),
         })
         .collect();
-    let categories = crate::rules::categories_for(conn, &account_id, &drafts)?;
+    let decisions = crate::rules::categories_for(conn, &account_id, &drafts)?;
     let rows = parsed
         .into_iter()
         .zip(known)
-        .zip(categories)
-        .map(|((r, duplicate), category_id)| DraftRow {
+        .zip(decisions)
+        .map(|((r, duplicate), decided)| DraftRow {
             date: iso(r.date),
             amount_cents: r.amount_cents,
             counterparty: r.counterparty,
             purpose: r.purpose,
-            category_id,
+            display_name: decided.name,
+            category_id: decided.category_id,
+            category_source: decided.category_source,
             duplicate,
         })
         .collect();
@@ -769,6 +850,7 @@ mod tests {
                 imported: 3,
                 duplicates: 0,
                 skipped: 1,
+                to_review: 1,
                 ..Default::default()
             }
         );
@@ -779,6 +861,7 @@ mod tests {
                 imported: 0,
                 duplicates: 3,
                 skipped: 1,
+                to_review: 1,
                 ..Default::default()
             }
         );
@@ -807,9 +890,119 @@ mod tests {
         let draft = csv_draft(&conn, "giro".into(), DKB.as_bytes().to_vec(), m.clone()).unwrap();
         let flags: Vec<bool> = draft.rows.iter().map(|r| r.duplicate).collect();
         assert_eq!(flags, vec![true, false, true]);
+        assert_eq!(draft.rows[0].display_name.as_deref(), Some("REWE"));
         assert_eq!(draft.rows[0].category_id.as_deref(), Some("groceries"));
+        assert_eq!(draft.rows[0].category_source.as_deref(), Some("merchant"));
         let result = csv_import(&conn, "giro".into(), None, DKB.as_bytes().to_vec(), m).unwrap();
         assert_eq!((result.imported, result.duplicates), (1, 2));
+    }
+
+    #[test]
+    fn one_existing_booking_only_marks_one_incoming_row_as_duplicate() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        crate::transactions::save_transaction(
+            &conn,
+            crate::transactions::tests::input("giro", "2026-11-20", -2345, "REWE"),
+        )
+        .unwrap();
+        let row = RawTransaction {
+            date: NaiveDate::from_ymd_opt(2026, 11, 20).unwrap(),
+            value_date: None,
+            amount_cents: -2345,
+            counterparty: Some("REWE".into()),
+            iban: None,
+            purpose: None,
+            creditor: None,
+            mandate: None,
+        };
+        assert_eq!(
+            duplicates(&conn, "giro", &[row.clone(), row]).unwrap(),
+            vec![true, false]
+        );
+    }
+
+    #[test]
+    fn a_renamed_booking_still_matches_its_raw_bank_text_and_purpose() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let saved = crate::transactions::save_transaction(
+            &conn,
+            crate::transactions::tests::input(
+                "giro",
+                "2026-11-20",
+                -2345,
+                "4711 KIOSK SONNE//BERLIN/DE",
+            ),
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE transactions SET name = 'Sonnenkiosk' WHERE id = ?1",
+            params![saved.id],
+        )
+        .unwrap();
+        let row = |counterparty: &str, purpose: &str| RawTransaction {
+            date: NaiveDate::from_ymd_opt(2026, 11, 20).unwrap(),
+            value_date: None,
+            amount_cents: -2345,
+            counterparty: Some(counterparty.into()),
+            iban: None,
+            purpose: Some(purpose.into()),
+            creditor: None,
+            mandate: None,
+        };
+        assert_eq!(
+            duplicates(&conn, "giro", &[row("4711 KIOSK SONNE//BERLIN/DE", "")]).unwrap(),
+            vec![true]
+        );
+        conn.execute(
+            "UPDATE transactions SET purpose = 'Rechnung 4711' WHERE id = ?1",
+            params![saved.id],
+        )
+        .unwrap();
+        assert_eq!(
+            duplicates(&conn, "giro", &[row("Anderer Absender", "Rechnung 4711")]).unwrap(),
+            vec![true]
+        );
+    }
+
+    #[test]
+    fn a_booking_shifted_by_a_day_is_still_a_duplicate() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        crate::transactions::save_transaction(
+            &conn,
+            crate::transactions::tests::input("giro", "2026-11-19", -2345, "REWE"),
+        )
+        .unwrap();
+        let row = RawTransaction {
+            date: NaiveDate::from_ymd_opt(2026, 11, 20).unwrap(),
+            value_date: None,
+            amount_cents: -2345,
+            counterparty: Some("REWE Markt".into()),
+            iban: None,
+            purpose: None,
+            creditor: None,
+            mandate: None,
+        };
+        assert_eq!(duplicates(&conn, "giro", &[row]).unwrap(), vec![true]);
+    }
+
+    #[test]
+    fn same_day_same_amount_needs_the_same_merchant() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        crate::transactions::save_transaction(
+            &conn,
+            crate::transactions::tests::input("giro", "2026-11-20", -2345, "Amazon EU"),
+        )
+        .unwrap();
+        let mut m = csv_preview(&open_in_memory(), DKB.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        m.counterparty_col = Some(4);
+        let draft = csv_draft(&conn, "giro".into(), DKB.as_bytes().to_vec(), m).unwrap();
+        assert!(!draft.rows[0].duplicate);
     }
 
     #[test]
@@ -925,6 +1118,55 @@ mod tests {
     }
 
     #[test]
+    fn every_import_is_backed_up_and_only_the_last_five_are_kept() {
+        let dir = std::env::temp_dir().join(format!("midas-backup-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::open(&dir.join("midas.db")).unwrap();
+        account(&conn, "giro");
+        let m = csv_preview(&conn, DKB.as_bytes().to_vec()).unwrap().mapping;
+        for _ in 0..7 {
+            csv_import(
+                &conn,
+                "giro".into(),
+                None,
+                DKB.as_bytes().to_vec(),
+                m.clone(),
+            )
+            .unwrap();
+        }
+        std::fs::write(dir.join("backups").join("mine.db"), b"keep").unwrap();
+        csv_import(&conn, "giro".into(), None, DKB.as_bytes().to_vec(), m).unwrap();
+        let names: Vec<String> = std::fs::read_dir(dir.join("backups"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(
+            names
+                .iter()
+                .filter(|n| n.starts_with("midas-before-import-"))
+                .count(),
+            5
+        );
+        assert!(
+            names.contains(&"mine.db".to_string()),
+            "own backups are left alone"
+        );
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn mandate_reference_is_not_a_purpose() {
+        let rows = vec![
+            vec!["Date".into(), "Amount".into(), "Mandate reference".into()],
+            vec!["01.02.2026".into(), "-10,00".into(), "MANDAT4711".into()],
+        ];
+        let (_, m) = guess_mapping(&rows);
+        assert_eq!(m.purpose_col, None);
+        assert_eq!(m.mandate_col, Some(2));
+    }
+
+    #[test]
     fn debit_and_credit_columns() {
         let rows = vec![
             vec!["Datum".into(), "Soll".into(), "Haben".into(), "Name".into()],
@@ -939,12 +1181,90 @@ mod tests {
             vec![-1000, 500]
         );
     }
+    #[test]
+    fn import_log_keeps_each_run_and_rolls_back_only_its_bookings() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let m = csv_preview(&open_in_memory(), DKB.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        csv_import(
+            &conn,
+            "giro".into(),
+            Some("dkb.csv".into()),
+            DKB.as_bytes().to_vec(),
+            m.clone(),
+        )
+        .unwrap();
+        crate::transactions::save_transaction(
+            &conn,
+            crate::transactions::tests::input("giro", "2026-11-21", -100, "Manual"),
+        )
+        .unwrap();
+        csv_import(&conn, "giro".into(), None, DKB.as_bytes().to_vec(), m).unwrap();
+
+        let log = list_imports(&conn).unwrap();
+        assert_eq!(log.len(), 2);
+        let named = log
+            .iter()
+            .find(|e| e.file_name.as_deref() == Some("dkb.csv"))
+            .unwrap();
+        assert_eq!(named.account_name, "giro");
+        assert_eq!(named.imported, 3);
+        assert_eq!(named.duplicates, 0);
+        let repeated = log.iter().find(|e| e.file_name.is_none()).unwrap();
+        assert_eq!(repeated.imported, 0);
+        assert_eq!(repeated.duplicates, 3);
+
+        assert_eq!(rollback_import(&conn, named.id.clone()).unwrap(), 3);
+        assert_eq!(list_imports(&conn).unwrap().len(), 1);
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "the manual booking stays");
+        assert!(rollback_import(&conn, "missing".into()).is_err());
+    }
 }
 
 #[cfg(test)]
 mod regression {
     use super::*;
     use crate::db::open_in_memory;
+
+    #[test]
+    fn every_column_role_has_words() {
+        for role in [
+            "date",
+            "value_date",
+            "amount",
+            "not_amount",
+            "debit",
+            "credit",
+            "iban",
+            "counterparty",
+            "purpose",
+            "currency",
+            "balance",
+            "pending",
+            "hold",
+            "status",
+            "status_exact",
+            "code_exact",
+            "related",
+            "creditor",
+            "mandate",
+        ] {
+            assert!(
+                !words(role).is_empty(),
+                "data/columns.csv has no words for {role}"
+            );
+        }
+        assert_eq!(
+            words("amount").first(),
+            Some(&"netto"),
+            "the order of the file is the priority"
+        );
+    }
 
     #[test]
     fn absurd_amounts_and_huge_files_are_rejected() {
