@@ -1,539 +1,14 @@
-const MERCHANTS: &[(&str, &[&str])] = &[
-    (
-        "streaming",
-        &[
-            "Netflix",
-            "Spotify",
-            "Disney Plus",
-            "Disney+",
-            "DAZN",
-            "Sky Deutschland",
-            "WOW",
-            "Joyn",
-            "RTL+",
-            "Apple Music",
-            "Deezer",
-            "YouTube Premium",
-            "Audible",
-            "Crunchyroll",
-            "Paramount+",
-            "Amazon Prime",
-            "Prime Video",
-        ],
-    ),
-    (
-        "software",
-        &[
-            "Apple.com",
-            "iCloud",
-            "Google Play",
-            "Google One",
-            "Microsoft",
-            "Adobe",
-            "Dropbox",
-            "1Password",
-            "OpenAI",
-            "ChatGPT",
-            "Anthropic",
-            "GitHub",
-            "JetBrains",
-            "Notion",
-            "Proton",
-            "Steam",
-            "PlayStation",
-            "Nintendo",
-            "Xbox",
-        ],
-    ),
-    (
-        "memberships",
-        &[
-            "McFit",
-            "FitX",
-            "Urban Sports",
-            "Clever Fit",
-            "John Reed",
-            "Fitness First",
-            "ADAC",
-            "Mitgliedsbeitrag",
-            "Vereinsbeitrag",
-        ],
-    ),
-    (
-        "groceries",
-        &[
-            "REWE",
-            "EDEKA",
-            "Lidl",
-            "Aldi",
-            "Netto",
-            "Penny",
-            "Kaufland",
-            "Norma",
-            "Globus",
-            "Tegut",
-            "Hit Markt",
-            "Marktkauf",
-            "Alnatura",
-            "Denns",
-            "Bio Company",
-            "Flink",
-            "Getir",
-            "Picnic",
-            "Knuspr",
-            "HelloFresh",
-        ],
-    ),
-    (
-        "delivery",
-        &["Lieferando", "Wolt", "Uber Eats", "Domino's", "Dominos"],
-    ),
-    (
-        "dining",
-        &[
-            "McDonalds",
-            "McDonald's",
-            "Burger King",
-            "KFC",
-            "Subway",
-            "Starbucks",
-            "Vapiano",
-            "Restaurant",
-            "Gaststätte",
-            "Pizzeria",
-            "Café",
-            "Cafe",
-            "Bäckerei",
-            "Backwerk",
-            "Kamps",
-            "Ditsch",
-            "Coffee Fellows",
-            "Dean David",
-        ],
-    ),
-    (
-        "fuel",
-        &[
-            "Aral",
-            "Shell",
-            "Esso",
-            "Jet",
-            "TotalEnergies",
-            "Agip",
-            "Avia",
-            "Star Tankstelle",
-            "Tankstelle",
-            "Ionity",
-            "EnBW mobility",
-            "Tesla Supercharger",
-        ],
-    ),
-    (
-        "public-transport",
-        &[
-            "Deutsche Bahn",
-            "DB Vertrieb",
-            "DB Fernverkehr",
-            "BVG",
-            "MVG",
-            "MVV",
-            "HVV",
-            "VBB",
-            "RMV",
-            "VRS",
-            "KVB",
-            "Üstra",
-            "Rheinbahn",
-            "Deutschlandticket",
-            "FlixBus",
-            "FlixTrain",
-        ],
-    ),
-    (
-        "sharing",
-        &[
-            "Uber",
-            "Bolt",
-            "FreeNow",
-            "Free Now",
-            "Share Now",
-            "Miles Mobility",
-            "Tier Mobility",
-            "Lime",
-            "Voi",
-            "Taxi",
-        ],
-    ),
-    (
-        "car",
-        &[
-            "ATU",
-            "Werkstatt",
-            "Autohaus",
-            "TÜV",
-            "Dekra",
-            "Parkhaus",
-            "Contipark",
-            "Apcoa",
-            "Kfz-Steuer",
-        ],
-    ),
-    (
-        "travel",
-        &[
-            "Lufthansa",
-            "Eurowings",
-            "Ryanair",
-            "easyJet",
-            "Condor",
-            "Booking.com",
-            "Airbnb",
-            "Expedia",
-            "Hotel",
-            "TUI",
-        ],
-    ),
-    (
-        "internet-phone",
-        &[
-            "Telekom",
-            "Vodafone",
-            "O2",
-            "Telefonica",
-            "1&1",
-            "Congstar",
-            "Freenet",
-            "Mobilcom",
-            "Klarmobil",
-            "Fraenk",
-            "Aldi Talk",
-            "PYUR",
-            "M-net",
-            "NetCologne",
-            "EWE TEL",
-        ],
-    ),
-    (
-        "utilities",
-        &[
-            "Stadtwerke",
-            "Vattenfall",
-            "E.ON",
-            "EnBW",
-            "RWE",
-            "Yello",
-            "Tibber",
-            "Ostrom",
-            "LichtBlick",
-            "Naturstrom",
-            "Polarstern",
-            "Octopus Energy",
-            "Rundfunkbeitrag",
-            "Beitragsservice",
-        ],
-    ),
-    (
-        "rent",
-        &[
-            "Miete",
-            "Kaltmiete",
-            "Warmmiete",
-            "Vonovia",
-            "LEG Wohnen",
-            "Deutsche Wohnen",
-            "Hausverwaltung",
-        ],
-    ),
-    (
-        "household",
-        &[
-            "IKEA",
-            "Hornbach",
-            "OBI",
-            "Bauhaus",
-            "Toom",
-            "Hagebau",
-            "Dehner",
-            "Poco",
-            "XXXLutz",
-            "TEDi",
-            "Woolworth",
-            "Kodi",
-            "Tchibo",
-        ],
-    ),
-    (
-        "insurance",
-        &[
-            "Versicherung",
-            "Allianz",
-            "HUK",
-            "HUK-Coburg",
-            "ERGO",
-            "AXA",
-            "Generali",
-            "Debeka",
-            "Signal Iduna",
-            "R+V",
-            "DEVK",
-            "Gothaer",
-            "Barmenia",
-            "Württembergische",
-            "HanseMerkur",
-            "CosmosDirekt",
-            "Cosmos Direkt",
-            "Getsafe",
-            "Haftpflicht",
-        ],
-    ),
-    (
-        "health",
-        &[
-            "Techniker Krankenkasse",
-            "AOK",
-            "Barmer",
-            "DAK",
-            "IKK",
-            "Krankenkasse",
-        ],
-    ),
-    (
-        "pharmacy",
-        &["Apotheke", "DocMorris", "Shop Apotheke", "Medpex"],
-    ),
-    (
-        "doctor",
-        &[
-            "Arztpraxis",
-            "Praxis Dr",
-            "Zahnarzt",
-            "Physiotherapie",
-            "Klinikum",
-            "Krankenhaus",
-        ],
-    ),
-    (
-        "personal-care",
-        &[
-            "dm",
-            "dm-drogerie",
-            "Rossmann",
-            "Müller Handels",
-            "Mueller Handels",
-            "Budni",
-            "Douglas",
-            "Friseur",
-            "Flaconi",
-        ],
-    ),
-    (
-        "clothing",
-        &[
-            "H&M",
-            "Zara",
-            "Zalando",
-            "About You",
-            "Primark",
-            "C&A",
-            "Uniqlo",
-            "Peek & Cloppenburg",
-            "Deichmann",
-            "Snipes",
-            "Foot Locker",
-            "Esprit",
-            "Bershka",
-            "Vinted",
-        ],
-    ),
-    (
-        "electronics",
-        &[
-            "MediaMarkt",
-            "Media Markt",
-            "Saturn",
-            "Cyberport",
-            "Alternate",
-            "Mindfactory",
-            "Notebooksbilliger",
-            "Conrad",
-            "Apple Store",
-            "Gravis",
-        ],
-    ),
-    (
-        "online-shopping",
-        &[
-            "Amazon",
-            "AMZN",
-            "eBay",
-            "Otto GmbH",
-            "Temu",
-            "Shein",
-            "AliExpress",
-            "Etsy",
-            "Galaxus",
-            "Kleinanzeigen",
-        ],
-    ),
-    (
-        "sports",
-        &[
-            "Decathlon",
-            "Intersport",
-            "SportScheck",
-            "Bergfreunde",
-            "Globetrotter",
-        ],
-    ),
-    (
-        "culture",
-        &[
-            "Eventim",
-            "CinemaxX",
-            "Cinestar",
-            "UCI Kinowelt",
-            "Kino",
-            "Theater",
-            "Museum",
-            "Ticketmaster",
-        ],
-    ),
-    (
-        "hobbies",
-        &["Thalia", "Hugendubel", "Weltbild", "Lego", "Modulor"],
-    ),
-    (
-        "pets",
-        &[
-            "Fressnapf",
-            "Futterhaus",
-            "Zooplus",
-            "Tierarzt",
-            "Tierklinik",
-            "Hundesteuer",
-        ],
-    ),
-    (
-        "education",
-        &[
-            "Udemy",
-            "Coursera",
-            "Volkshochschule",
-            "VHS",
-            "Semesterbeitrag",
-            "Studierendenwerk",
-            "Studentenwerk",
-            "Universität",
-            "Hochschule",
-            "Babbel",
-            "Duolingo",
-        ],
-    ),
-    (
-        "family",
-        &[
-            "Kita",
-            "Kindergarten",
-            "Kindertagesstätte",
-            "Mytoys",
-            "Baby One",
-            "Smyths",
-        ],
-    ),
-    (
-        "gifts-donations",
-        &[
-            "Spende",
-            "Unicef",
-            "Ärzte ohne Grenzen",
-            "Greenpeace",
-            "WWF",
-            "Caritas",
-            "Diakonie",
-            "Wikimedia",
-            "Betterplace",
-            "GoFundMe",
-        ],
-    ),
-    ("taxes", &["Finanzamt", "Bundeskasse", "Steuerverwaltung"]),
-    (
-        "fees",
-        &[
-            "Kontoführung",
-            "Kontoführungsgebühr",
-            "Entgelt",
-            "Sollzinsen",
-            "Dispozinsen",
-            "Kartengebühr",
-            "Jahresgebühr",
-        ],
-    ),
-    (
-        "cash-withdrawal",
-        &[
-            "Bargeldauszahlung",
-            "Bargeld",
-            "Geldautomat",
-            "GAA",
-            "Cash Withdrawal",
-            "ATM",
-        ],
-    ),
-    ("salary", &["Gehalt", "Lohn", "Bezüge", "Salary", "Payroll"]),
-    (
-        "benefits",
-        &[
-            "Kindergeld",
-            "Familienkasse",
-            "Elterngeld",
-            "Bundesagentur für Arbeit",
-            "Arbeitsagentur",
-            "Jobcenter",
-            "Wohngeld",
-            "BAföG",
-            "Deutsche Rentenversicherung",
-            "Rente",
-        ],
-    ),
-    (
-        "investment-income",
-        &[
-            "Dividende",
-            "Ausschüttung",
-            "Zinsen",
-            "Zinsgutschrift",
-            "Habenzinsen",
-            "Kupon",
-        ],
-    ),
-    ("rental-income", &["Mieteinnahme", "Mieteinnahmen", "Miete"]),
-    (
-        "refunds",
-        &[
-            "Erstattung",
-            "Rückerstattung",
-            "Gutschrift",
-            "Refund",
-            "Rückzahlung",
-        ],
-    ),
-    (
-        "savings",
-        &[
-            "Trade Republic",
-            "Scalable Capital",
-            "Sparplan",
-            "Wertpapierkauf",
-            "Comdirect",
-            "Consorsbank",
-            "Flatex",
-            "Smartbroker",
-            "Bitpanda",
-            "Coinbase",
-            "Kraken",
-        ],
-    ),
-];
+use std::sync::OnceLock;
+
+const MERCHANTS: &str = include_str!("../data/merchants.csv");
+const KEYWORDS: &str = include_str!("../data/keywords.csv");
+
+struct Entry {
+    name: &'static str,
+    category: &'static str,
+    patterns: Vec<String>,
+    keyword: bool,
+}
 
 fn tokens(s: &str) -> String {
     let words: Vec<&str> = s
@@ -543,32 +18,74 @@ fn tokens(s: &str) -> String {
     format!(" {} ", words.join(" ").to_lowercase())
 }
 
+fn rows(text: &'static str) -> impl Iterator<Item = Vec<&'static str>> {
+    text.lines()
+        .skip(1)
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.split(';').map(str::trim).collect())
+}
+
+fn entries() -> &'static [Entry] {
+    static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
+    ENTRIES.get_or_init(|| {
+        let merchants = rows(MERCHANTS).map(|cols| {
+            let aliases = cols.get(2).copied().unwrap_or_default();
+            Entry {
+                name: cols[0],
+                category: cols.get(1).copied().unwrap_or_default(),
+                patterns: std::iter::once(cols[0])
+                    .chain(aliases.split('|').filter(|a| !a.trim().is_empty()))
+                    .map(tokens)
+                    .collect(),
+                keyword: false,
+            }
+        });
+        let keywords = rows(KEYWORDS).map(|cols| Entry {
+            name: cols[0],
+            category: cols.get(1).copied().unwrap_or_default(),
+            patterns: vec![tokens(cols[0])],
+            keyword: true,
+        });
+        merchants.chain(keywords).collect()
+    })
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Hit {
     pub name: &'static str,
     pub category: &'static str,
+    pub keyword: bool,
 }
 
 pub fn lookup(counterparty: &str, purpose: &str, allowed: impl Fn(&str) -> bool) -> Option<Hit> {
+    let find = |text: &str, keyword: bool| {
+        entries()
+            .iter()
+            .filter(|e| e.keyword == keyword && allowed(e.category))
+            .filter_map(|e| {
+                e.patterns
+                    .iter()
+                    .filter(|p| text.contains(p.as_str()))
+                    .map(|p| p.len())
+                    .max()
+                    .map(|len| (len, e))
+            })
+            .max_by(|a, b| a.0.cmp(&b.0).then(std::cmp::Ordering::Greater))
+            .map(|(_, e)| Hit {
+                name: e.name,
+                category: e.category,
+                keyword: e.keyword,
+            })
+    };
     [tokens(counterparty), tokens(purpose)]
         .iter()
-        .find_map(|text| {
-            MERCHANTS
-                .iter()
-                .filter(|(category, _)| allowed(category))
-                .find_map(|(category, names)| {
-                    names
-                        .iter()
-                        .filter(|n| text.contains(&tokens(n)))
-                        .max_by_key(|n| n.len())
-                        .map(|name| Hit { name, category })
-                })
-        })
+        .find_map(|text| find(text, false).or_else(|| find(text, true)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     fn category(counterparty: &str, purpose: &str) -> Option<&'static str> {
         lookup(counterparty, purpose, |_| true).map(|h| h.category)
@@ -591,6 +108,7 @@ mod tests {
         );
         assert_eq!(category("Admiral Club", ""), None);
         assert_eq!(category("Otto Schmidt", "Geburtstag"), None);
+        assert_eq!(category("Sabine Müller", ""), None);
     }
 
     #[test]
@@ -601,12 +119,57 @@ mod tests {
             lookup("Mieter Meier", "Miete Dezember", |c| c != "rent"),
             Some(Hit {
                 name: "Miete",
-                category: "rental-income"
+                category: "rental-income",
+                keyword: true,
             })
         );
         assert_eq!(
             lookup("SPOTIFY AB 4711", "", |_| true).unwrap().name,
             "Spotify"
         );
+    }
+
+    #[test]
+    fn the_longest_name_wins_and_merchants_beat_keywords() {
+        assert_eq!(
+            lookup("UBER EATS BV", "", |_| true).unwrap().name,
+            "Uber Eats"
+        );
+        let rewe = lookup("REWE Restaurant", "", |_| true).unwrap();
+        assert_eq!((rewe.name, rewe.keyword), ("REWE", false));
+        assert!(lookup("Pizzeria Roma", "", |_| true).unwrap().keyword);
+        assert_eq!(lookup("DISNEY PLUS", "", |_| true).unwrap().name, "Disney+");
+    }
+
+    #[test]
+    fn the_data_files_are_valid() {
+        let conn = crate::db::open_in_memory();
+        let known: HashSet<String> = conn
+            .prepare("SELECT id FROM categories")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let mut seen = HashSet::new();
+        for e in entries() {
+            assert!(!e.name.is_empty(), "a row without a name");
+            assert!(
+                known.contains(e.category),
+                "{}: unknown category {:?}",
+                e.name,
+                e.category
+            );
+            for p in &e.patterns {
+                assert!(p.trim().len() >= 2, "{}: pattern too short", e.name);
+                assert!(
+                    seen.insert((p.clone(), e.keyword, e.category)),
+                    "{}: {:?} appears twice",
+                    e.name,
+                    p
+                );
+            }
+        }
+        assert!(entries().iter().filter(|e| !e.keyword).count() > 200);
     }
 }

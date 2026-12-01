@@ -1,0 +1,85 @@
+role;word
+date;buchungstag
+date;buchungsdatum
+date;datum
+date;date
+date;buchung
+value_date;valuta
+value_date;wertstellung
+value_date;value date
+amount;netto
+amount;betrag
+amount;amount
+amount;umsatz
+amount;brutto
+amount;wert
+not_amount;typ
+not_amount;art
+not_amount;status
+not_amount;währung
+not_amount;waehrung
+not_amount;currency
+not_amount;stellung
+not_amount;ursprung
+not_amount;auslagen
+not_amount;saldo
+not_amount;kontostand
+not_amount;guthaben
+not_amount;balance
+not_amount;entgelt
+not_amount;gebühr
+not_amount;gebuehr
+not_amount;steuer
+not_amount;fee
+debit;soll
+debit;ausgang
+debit;debit
+debit;lastschrift
+credit;haben
+credit;eingang
+credit;credit
+credit;gutschrift
+iban;iban
+iban;kontonummer
+iban;account number
+counterparty;empfänger
+counterparty;empfaenger
+counterparty;auftraggeber
+counterparty;begünstigt
+counterparty;beguenstigt
+counterparty;zahlungspflichtig
+counterparty;gegenpartei
+counterparty;payee
+counterparty;counterparty
+counterparty;name
+purpose;verwendungszweck
+purpose;purpose
+purpose;reference
+purpose;description
+purpose;beschreibung
+currency;währung
+currency;waehrung
+currency;currency
+balance;guthaben
+balance;saldo
+balance;kontostand
+balance;balance
+pending;vorgemerkt
+pending;pending
+pending;ausstehend
+hold;einbehaltung fuer offene autorisierung
+hold;rueckbuchung allgemeiner einbehaltung
+hold;account hold for open authorization
+hold;reversal of general account hold
+status;status
+status_exact;info
+code_exact;transaktionscode
+code_exact;transaction id
+related;zugehöriger transaktionscode
+related;reference txn id
+creditor;gläubiger id
+creditor;glaeubiger id
+creditor;gläubiger-id
+creditor;creditor id
+mandate;mandatsreferenz
+mandate;mandate reference
