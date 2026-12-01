@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
 ### Added
 
 - Bank sync over FinTS: connect an account to its bank in the account view, fetch balances and bookings with PIN and TAN or app approval, optionally on the first start of the day. Accounts are matched by IBAN, and the fetch goes through the same checks as the CSV import
