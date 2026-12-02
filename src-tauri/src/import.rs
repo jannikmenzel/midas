@@ -777,9 +777,28 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
     };
     let start = m.header_row.map(|h| h + 1).unwrap_or(0);
     let body = &rows[start.min(rows.len())..];
-    let names: HashMap<String, String> = body
+    let amount_of = |r: &Vec<String>| match m.amount_col {
+        Some(c) => cell(r, Some(c)).and_then(|a| parse_fixed(&a, 2)),
+        None => {
+            let debit = cell(r, m.debit_col)
+                .and_then(|a| parse_fixed(&a, 2))
+                .map(|v| -v.abs());
+            let credit = cell(r, m.credit_col)
+                .and_then(|a| parse_fixed(&a, 2))
+                .map(|v| v.abs());
+            debit
+                .or(credit)
+                .map(|_| debit.unwrap_or(0) + credit.unwrap_or(0))
+        }
+    };
+    let names: HashMap<String, (String, i64)> = body
         .iter()
-        .filter_map(|r| Some((cell(r, m.code_col)?, cell(r, m.counterparty_col)?)))
+        .filter_map(|r| {
+            Some((
+                cell(r, m.code_col)?,
+                (cell(r, m.counterparty_col)?, amount_of(r)?.signum()),
+            ))
+        })
         .collect();
     let shown = [
         Some(date_col),
@@ -816,20 +835,7 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
         if let Some(balance) = cell(r, m.balance_col).and_then(|b| parse_fixed(&b, 2)) {
             balances.push((date, balance));
         }
-        let amount = match m.amount_col {
-            Some(c) => cell(r, Some(c)).and_then(|a| parse_fixed(&a, 2)),
-            None => {
-                let debit = cell(r, m.debit_col)
-                    .and_then(|a| parse_fixed(&a, 2))
-                    .map(|v| -v.abs());
-                let credit = cell(r, m.credit_col)
-                    .and_then(|a| parse_fixed(&a, 2))
-                    .map(|v| v.abs());
-                debit
-                    .or(credit)
-                    .map(|_| debit.unwrap_or(0) + credit.unwrap_or(0))
-            }
-        };
+        let amount = amount_of(r);
         let Some(amount) = amount.filter(|a| *a != 0 && a.abs() <= MAX_CENTS) else {
             skip(match amount {
                 Some(a) if a != 0 => tr!("Amount implausible", "Betrag unplausibel"),
@@ -854,8 +860,12 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             date,
             value_date: cell(r, m.value_date_col).and_then(|d| parse_date_any(&d)),
             amount_cents: amount,
-            counterparty: cell(r, m.counterparty_col)
-                .or_else(|| cell(r, m.related_col).and_then(|c| names.get(&c).cloned())),
+            counterparty: cell(r, m.counterparty_col).or_else(|| {
+                cell(r, m.related_col)
+                    .and_then(|c| names.get(&c))
+                    .filter(|(_, sign)| *sign == amount.signum())
+                    .map(|(name, _)| name.clone())
+            }),
             iban: cell(r, m.iban_col).map(|i| crate::accounts::normalize_iban(&i)),
             purpose,
             creditor: cell(r, m.creditor_col).filter(|c| c.chars().any(|ch| ch.is_ascii_digit())),
@@ -1370,9 +1380,13 @@ mod tests {
             vec![
                 (-2000, "Beispiel Shop"),
                 (-930, "US Store Inc."),
-                (2000, "Beispiel Shop"),
+                (2000, ""),
                 (4850, "Erika Muster")
             ]
+        );
+        assert!(
+            page.items.iter().all(|t| t.refund_peer_id.is_none()),
+            "a bank top-up is not a refund of the purchase it paid for"
         );
     }
 

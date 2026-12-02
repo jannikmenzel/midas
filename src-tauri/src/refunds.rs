@@ -21,11 +21,19 @@ struct Booking {
 }
 
 fn bookings(conn: &Connection, positive: bool, ids: Option<&[String]>) -> AppResult<Vec<Booking>> {
-    let sign = if positive { ">" } else { "<" };
+    let (sign, decided) = if positive {
+        (
+            ">",
+            "AND NOT (coalesce(t.category_id, 'refunds') <> 'refunds'
+                      AND (t.category_locked = 1 OR t.category_source IN ('rule', 'contract')))",
+        )
+    } else {
+        ("<", "")
+    };
     let sql = format!(
         "SELECT t.id, t.account_id, t.date, t.amount_cents, t.currency, t.counterparty, t.name FROM transactions t
          WHERE t.amount_cents {sign} 0 AND t.refund_peer_id IS NULL
-           AND t.transfer_peer_id IS NULL AND coalesce(t.category_id, '') <> 'transfer'
+           AND t.transfer_peer_id IS NULL AND coalesce(t.category_id, '') <> 'transfer' {decided}
            AND (json_array_length(?1) = 0 OR t.id IN (SELECT value FROM json_each(?1)))
          ORDER BY t.date, t.id"
     );
@@ -361,6 +369,37 @@ mod tests {
             get_transaction(&conn, id).unwrap().category_id.as_deref(),
             Some("refunds")
         );
+    }
+
+    #[test]
+    fn income_with_a_chosen_or_ruled_category_is_not_taken_as_a_refund() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        save_transaction(&conn, input("giro", "2026-03-01", -30000, "Hochschule")).unwrap();
+        save_transaction(&conn, input("giro", "2026-03-02", -30000, "Hochschule")).unwrap();
+        let chosen =
+            save_transaction(&conn, input("giro", "2026-03-10", 30000, "Hochschule")).unwrap();
+        let ruled =
+            save_transaction(&conn, input("giro", "2026-03-11", 30000, "Hochschule")).unwrap();
+        for id in [&chosen.id, &ruled.id] {
+            unlink_refund(&conn, id.clone()).unwrap();
+        }
+        conn.execute(
+            "UPDATE transactions SET category_id = 'benefits', category_locked = 1 WHERE id = ?1",
+            params![chosen.id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE transactions SET category_id = 'benefits', category_source = 'rule' WHERE id = ?1",
+            params![ruled.id],
+        )
+        .unwrap();
+        assert_eq!(relink_refunds(&conn).unwrap(), 0);
+        for id in [chosen.id, ruled.id] {
+            let t = get_transaction(&conn, id).unwrap();
+            assert_eq!(t.refund_peer_id, None);
+            assert_eq!(t.category_id.as_deref(), Some("benefits"));
+        }
     }
 
     #[test]
