@@ -249,6 +249,7 @@ pub fn bookings(activities: &[Value], currency: &str) -> Parsed {
             purpose: note(text("notes")),
             creditor: None,
             mandate: None,
+            order: false,
         });
     }
     Parsed {
@@ -256,6 +257,7 @@ pub fn bookings(activities: &[Value], currency: &str) -> Parsed {
         skipped,
         other_currency,
         balance,
+        ..Default::default()
     }
 }
 

@@ -8,6 +8,7 @@ import { cx, usePresence } from "./ui";
 import { useBackClose } from "./overlay";
 import { t } from "../lib/i18n";
 import { isTouch, keys, useCompact } from "../lib/platform";
+import { openImport } from "./ImportDialog";
 import { usePrivacy } from "../lib/privacy";
 
 interface Item {
@@ -74,7 +75,10 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const q = query.trim().toLowerCase();
     const actions: Item[] = [
       { id: "a-transaction", group: t("Actions"), title: t("New transaction"), icon: <Plus className="size-4" />, run: () => navigate("transactions", { new: "1" }) },
-      { id: "a-import", group: t("Actions"), title: t("Import bank statement"), icon: <Upload className="size-4" />, run: () => navigate("transactions", { import: "1" }) },
+      { id: "a-import", group: t("Actions"), title: t("Import"), icon: <Upload className="size-4" />, run: () => {
+          onClose();
+          openImport();
+        } },
       { id: "a-contract", group: t("Actions"), title: t("New contract"), icon: <Plus className="size-4" />, run: () => navigate("contracts", { new: "1" }) },
       {
         id: "a-mask",

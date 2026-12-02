@@ -19,6 +19,7 @@ pub struct RawTransaction {
     pub purpose: Option<String>,
     pub creditor: Option<String>,
     pub mandate: Option<String>,
+    pub order: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -59,12 +60,43 @@ pub struct ImportLogPage {
     pub total_count: i64,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Skipped {
+    pub row: usize,
+    pub reason: String,
+    pub text: String,
+}
+
 #[derive(Debug, Default)]
 pub struct Parsed {
     pub rows: Vec<RawTransaction>,
     pub skipped: usize,
     pub other_currency: usize,
     pub balance: Option<(NaiveDate, i64)>,
+    pub skipped_rows: Vec<Skipped>,
+}
+
+pub(crate) fn summary(r: &[String], cols: &[Option<usize>]) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for c in cols.iter().flatten() {
+        if let Some(v) = r.get(*c).map(|v| v.trim()).filter(|v| !v.is_empty()) {
+            if !parts.contains(&v) {
+                parts.push(v);
+            }
+        }
+    }
+    if parts.is_empty() {
+        parts = r
+            .iter()
+            .map(|v| v.trim())
+            .filter(|v| !v.is_empty())
+            .collect();
+    }
+    let text = parts.join(" · ");
+    match text.char_indices().nth(140) {
+        Some((i, _)) => format!("{}...", &text[..i]),
+        None => text,
+    }
 }
 
 fn account_currency(conn: &Connection, account_id: &str) -> AppResult<String> {
@@ -120,16 +152,62 @@ fn name_matches(left: &str, right: &str) -> bool {
         || right.starts_with(&format!("{left} "))
 }
 
-fn same_booking(row: &RawTransaction, known_name: &str, known_purpose: &str) -> bool {
+fn squash(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase()
+}
+
+fn named_in(row: &RawTransaction, known_name: &str) -> bool {
+    let wanted: Vec<String> = crate::names::key(known_name)
+        .split(' ')
+        .map(str::to_string)
+        .collect();
+    if !wanted.iter().any(|w| w.chars().count() >= 3) {
+        return false;
+    }
+    let text = format!(
+        "{} {}",
+        row.counterparty.as_deref().unwrap_or_default(),
+        row.purpose.as_deref().unwrap_or_default()
+    );
+    let have: HashSet<String> = fold(&text).split_whitespace().map(str::to_string).collect();
+    wanted.iter().all(|w| have.contains(w))
+}
+
+fn names_in(row: &RawTransaction, known: &str) -> bool {
+    let wanted = crate::names::key(row.counterparty.as_deref().unwrap_or_default());
+    let have: HashSet<&str> = known.split_whitespace().collect();
+    wanted.split(' ').any(|w| w.chars().count() >= 3) && wanted.split(' ').all(|w| have.contains(w))
+}
+
+fn same_booking(
+    row: &RawTransaction,
+    known_name: &str,
+    known_purpose: &str,
+    known_iban: &str,
+    known_kind: &str,
+) -> bool {
     let incoming_name = crate::names::key(row.counterparty.as_deref().unwrap_or_default());
-    let known_name = crate::names::key(known_name);
+    let known_key = crate::names::key(known_name);
     let same_name = !incoming_name.is_empty()
-        && !known_name.is_empty()
-        && name_matches(&incoming_name, &known_name);
+        && !known_key.is_empty()
+        && name_matches(&incoming_name, &known_key);
     let incoming_purpose = normalized(row.purpose.as_deref().unwrap_or_default());
     let known_purpose = normalized(known_purpose);
     let same_purpose = !incoming_purpose.is_empty() && incoming_purpose == known_purpose;
-    same_name || same_purpose
+    let known_iban = squash(known_iban);
+    let same_iban = known_iban.len() >= 15
+        && (row.iban.as_deref().map(squash) == Some(known_iban.clone())
+            || squash(row.purpose.as_deref().unwrap_or_default()).contains(&known_iban));
+    let known_text = fold(&format!("{known_name} {known_purpose}"));
+    same_name
+        || same_purpose
+        || same_iban
+        || named_in(row, known_name)
+        || names_in(row, &known_text)
+        || (row.order && known_kind == "transfer")
 }
 
 const TOLERANCE_DAYS: i64 = 3;
@@ -140,9 +218,10 @@ fn duplicates(
     rows: &[RawTransaction],
 ) -> AppResult<Vec<bool>> {
     let mut stmt = conn.prepare(
-        "SELECT id, coalesce(name, ''), coalesce(counterparty, ''), coalesce(purpose, '')
-         FROM transactions WHERE account_id = ?1 AND amount_cents = ?2 AND date BETWEEN ?3 AND ?4
-         ORDER BY abs(julianday(date) - julianday(?5)), id",
+        "SELECT t.id, coalesce(t.name, ''), coalesce(t.counterparty, ''), coalesce(t.purpose, ''), coalesce(t.counterparty_iban, ''),
+                coalesce((SELECT c.kind FROM categories c WHERE c.id = t.category_id), '')
+         FROM transactions t WHERE t.account_id = ?1 AND t.amount_cents = ?2 AND t.date BETWEEN ?3 AND ?4
+         ORDER BY abs(julianday(t.date) - julianday(?5)), t.id",
     )?;
     let mut found = vec![false; rows.len()];
     let mut claimed = HashSet::new();
@@ -166,17 +245,19 @@ fn duplicates(
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
                         r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
                     ))
                 },
             )?;
             for entry in existing {
-                let (id, name, counterparty, purpose) = entry?;
+                let (id, name, counterparty, purpose, iban, kind) = entry?;
                 if claimed.contains(&id) {
                     continue;
                 }
                 if [name.as_str(), counterparty.as_str()]
                     .iter()
-                    .any(|known| same_booking(row, known, &purpose))
+                    .any(|known| same_booking(row, known, &purpose, &iban, &kind))
                 {
                     claimed.insert(id);
                     *flag = true;
@@ -201,6 +282,7 @@ pub fn ingest(
         skipped,
         other_currency,
         balance,
+        ..
     } = parsed;
     let tx = conn.unchecked_transaction()?;
     let now = now_ts();
@@ -561,12 +643,7 @@ pub struct CsvMapping {
     pub related_col: Option<usize>,
     pub creditor_col: Option<usize>,
     pub mandate_col: Option<usize>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct CsvPreview {
-    pub rows: Vec<Vec<String>>,
-    pub mapping: CsvMapping,
+    pub format: Option<String>,
 }
 
 pub(crate) fn has(cell: &str, words: &[&str]) -> bool {
@@ -678,22 +755,6 @@ pub(crate) fn check_size(bytes: &[u8]) -> AppResult<()> {
     Ok(())
 }
 
-pub fn csv_preview(_conn: &Connection, bytes: Vec<u8>) -> AppResult<CsvPreview> {
-    check_size(&bytes)?;
-    let text = decode(&bytes);
-    let delim = delimiter(&text);
-    let rows = read_rows(&text, delim);
-    if rows.is_empty() {
-        return Err(msg(tr!("The file is empty", "Die Datei ist leer")));
-    }
-    let (_, mut mapping) = guess_mapping(&rows);
-    mapping.delimiter = (delim as char).to_string();
-    Ok(CsvPreview {
-        rows: rows.into_iter().take(60).collect(),
-        mapping,
-    })
-}
-
 fn latest(balances: &[(NaiveDate, i64)]) -> Option<(NaiveDate, i64)> {
     let (first, last) = (balances.first()?, balances.last()?);
     Some(if first.0 > last.0 { *first } else { *last })
@@ -720,12 +781,28 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
         .iter()
         .filter_map(|r| Some((cell(r, m.code_col)?, cell(r, m.counterparty_col)?)))
         .collect();
+    let shown = [
+        Some(date_col),
+        m.counterparty_col,
+        m.amount_col,
+        m.debit_col,
+        m.credit_col,
+        m.purpose_col,
+    ];
     let mut out = Parsed::default();
     let mut balances = Vec::new();
     let mut held = 0;
-    for r in body {
-        let Some(date) = cell(r, Some(date_col)).and_then(|d| parse_date_any(&d)) else {
+    for (i, r) in body.iter().enumerate() {
+        let mut skip = |reason: String| {
             out.skipped += 1;
+            out.skipped_rows.push(Skipped {
+                row: start + i + 1,
+                reason,
+                text: summary(r, &shown),
+            });
+        };
+        let Some(date) = cell(r, Some(date_col)).and_then(|d| parse_date_any(&d)) else {
+            skip(tr!("No date", "Kein Datum"));
             continue;
         };
         if cell(r, m.currency_col).is_some_and(|c| !c.eq_ignore_ascii_case(currency)) {
@@ -733,7 +810,7 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             continue;
         }
         if cell(r, m.status_col).is_some_and(|s| has(&s.to_lowercase(), words("pending"))) {
-            out.skipped += 1;
+            skip(tr!("Not booked yet", "Noch nicht gebucht"));
             continue;
         }
         if let Some(balance) = cell(r, m.balance_col).and_then(|b| parse_fixed(&b, 2)) {
@@ -754,7 +831,10 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             }
         };
         let Some(amount) = amount.filter(|a| *a != 0 && a.abs() <= MAX_CENTS) else {
-            out.skipped += 1;
+            skip(match amount {
+                Some(a) if a != 0 => tr!("Amount implausible", "Betrag unplausibel"),
+                _ => tr!("No amount, no money moved", "Kein Betrag, kein Geld bewegt"),
+            });
             continue;
         };
         let purpose =
@@ -764,7 +844,10 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             .is_some_and(|p| words("hold").iter().any(|h| fold(p).contains(h)))
         {
             held += amount;
-            out.skipped += 1;
+            skip(tr!(
+                "Card hold, not booked",
+                "Kartenreservierung, nicht gebucht"
+            ));
             continue;
         }
         out.rows.push(RawTransaction {
@@ -777,10 +860,84 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             purpose,
             creditor: cell(r, m.creditor_col).filter(|c| c.chars().any(|ch| ch.is_ascii_digit())),
             mandate: cell(r, m.mandate_col),
+            order: false,
         });
     }
     out.balance = latest(&balances).map(|(date, cents)| (date, cents - held));
     Ok(out)
+}
+
+#[cfg(test)]
+pub(crate) struct CsvPreview {
+    pub mapping: CsvMapping,
+}
+
+#[cfg(test)]
+pub(crate) fn csv_preview(conn: &Connection, bytes: Vec<u8>) -> AppResult<CsvPreview> {
+    Ok(CsvPreview {
+        mapping: import_preview(conn, bytes)?.bookings.expect("bookings"),
+    })
+}
+
+pub fn parse(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppResult<Parsed> {
+    match &m.format {
+        Some(id) => Ok((crate::adapters::by_id(id)?.bookings)(rows, currency)),
+        None => parse_with(rows, m, currency),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportPreview {
+    pub rows: Vec<Vec<String>>,
+    pub format: Option<String>,
+    pub bookings: Option<CsvMapping>,
+    pub orders: Option<crate::depot_import::TradeMapping>,
+}
+
+pub fn import_preview(_conn: &Connection, bytes: Vec<u8>) -> AppResult<ImportPreview> {
+    check_size(&bytes)?;
+    let text = decode(&bytes);
+    let delim = delimiter(&text);
+    let rows = read_rows(&text, delim);
+    if rows.is_empty() {
+        return Err(msg(tr!("The file is empty", "Die Datei ist leer")));
+    }
+    let delimiter = (delim as char).to_string();
+    let preview = |bookings, orders, format: Option<&crate::adapters::Adapter>| ImportPreview {
+        rows: rows.iter().take(60).cloned().collect(),
+        format: format.map(|a| a.name.to_string()),
+        bookings,
+        orders,
+    };
+    if let Some(adapter) = crate::adapters::detect(&rows) {
+        let id = Some(adapter.id.to_string());
+        return Ok(preview(
+            Some(CsvMapping {
+                delimiter: delimiter.clone(),
+                format: id.clone(),
+                ..Default::default()
+            }),
+            Some(crate::depot_import::TradeMapping {
+                delimiter: delimiter.clone(),
+                format: id,
+                ..Default::default()
+            }),
+            Some(adapter),
+        ));
+    }
+    let (_, mut bookings) = guess_mapping(&rows);
+    bookings.delimiter = delimiter.clone();
+    let mut orders = crate::depot_import::guess_mapping(&rows);
+    orders.delimiter = delimiter;
+    let has_orders =
+        orders.header_row.is_some() && (orders.isin_col.is_some() || orders.quantity_col.is_some());
+    let has_bookings = bookings.date_col.is_some()
+        && (bookings.amount_col.is_some() || bookings.debit_col.is_some());
+    Ok(preview(
+        (has_bookings || !has_orders).then_some(bookings),
+        has_orders.then_some(orders),
+        None,
+    ))
 }
 
 pub(crate) fn rows_of(bytes: &[u8], delim: &str) -> AppResult<Vec<Vec<String>>> {
@@ -798,7 +955,7 @@ pub fn csv_import(
     mapping: CsvMapping,
 ) -> AppResult<ImportResult> {
     let currency = account_currency(conn, &account_id)?;
-    let parsed = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping, &currency)?;
+    let parsed = parse(&rows_of(&bytes, &mapping.delimiter)?, &mapping, &currency)?;
     crate::db::backup_before_import(conn)?;
     ingest(conn, &account_id, "csv", file_name, parsed)
 }
@@ -819,6 +976,7 @@ pub struct DraftRow {
 pub struct ImportDraft {
     pub rows: Vec<DraftRow>,
     pub skipped: usize,
+    pub skipped_rows: Vec<Skipped>,
     pub other_currency: usize,
     pub balance: Option<BalanceCheck>,
 }
@@ -835,7 +993,8 @@ pub fn csv_draft(
         skipped,
         other_currency,
         balance,
-    } = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping, &currency)?;
+        skipped_rows,
+    } = parse(&rows_of(&bytes, &mapping.delimiter)?, &mapping, &currency)?;
     let known = duplicates(conn, &account_id, &parsed)?;
     let balance = match balance {
         Some((date, file_cents)) => {
@@ -884,6 +1043,7 @@ pub fn csv_draft(
     Ok(ImportDraft {
         rows,
         skipped,
+        skipped_rows,
         other_currency,
         balance,
     })
@@ -1030,6 +1190,7 @@ mod tests {
             purpose: None,
             creditor: None,
             mandate: None,
+            order: false,
         };
         assert_eq!(
             duplicates(&conn, "giro", &[row.clone(), row]).unwrap(),
@@ -1065,6 +1226,7 @@ mod tests {
             purpose: Some(purpose.into()),
             creditor: None,
             mandate: None,
+            order: false,
         };
         assert_eq!(
             duplicates(&conn, "giro", &[row("4711 KIOSK SONNE//BERLIN/DE", "")]).unwrap(),
@@ -1099,6 +1261,7 @@ mod tests {
             purpose: None,
             creditor: None,
             mandate: None,
+            order: false,
         };
         assert_eq!(duplicates(&conn, "giro", &[row]).unwrap(), vec![true]);
     }
@@ -1379,6 +1542,7 @@ mod tests {
 mod regression {
     use super::*;
     use crate::db::open_in_memory;
+    use crate::transactions::tests::account;
 
     #[test]
     fn every_column_role_has_words() {
@@ -1442,15 +1606,68 @@ mod regression {
             purpose: None,
             creditor: None,
             mandate: None,
+            order: false,
         }
+    }
+
+    fn raw(date: &str, cents: i64, counterparty: Option<&str>, purpose: &str) -> RawTransaction {
+        RawTransaction {
+            date: NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap(),
+            value_date: None,
+            amount_cents: cents,
+            counterparty: counterparty.map(str::to_string),
+            iban: None,
+            purpose: Some(purpose.into()),
+            creditor: None,
+            mandate: None,
+            order: false,
+        }
+    }
+
+    #[test]
+    fn a_booking_from_another_source_matches_by_iban_or_name_in_the_text() {
+        let conn = open_in_memory();
+        account(&conn, "giro");
+        let mut deposit =
+            crate::transactions::tests::input("giro", "2026-03-01", 10000, "Einzahlung");
+        deposit.counterparty_iban = Some("DE89370400440532013000".into());
+        crate::transactions::save_transaction(&conn, deposit).unwrap();
+        crate::transactions::save_transaction(
+            &conn,
+            crate::transactions::tests::input("giro", "2026-03-02", -2500, "Hetzner"),
+        )
+        .unwrap();
+        let mut plan = crate::transactions::tests::input("giro", "2026-03-03", -5100, "MSCI World");
+        plan.category_id = Some("savings".into());
+        crate::transactions::save_transaction(&conn, plan).unwrap();
+        let order = RawTransaction {
+            order: true,
+            ..raw("2026-03-03", -5100, Some("Core MSCI EM"), "Savings plan")
+        };
+        let rows = [
+            raw(
+                "2026-03-01",
+                10000,
+                None,
+                "Top up with DE89 3704 0044 0532 0130 00",
+            ),
+            raw("2026-03-02", -2500, None, "Hetzner Online GmbH"),
+            order.clone(),
+            RawTransaction {
+                order: false,
+                ..order
+            },
+        ];
+        assert_eq!(
+            duplicates(&conn, "giro", &rows).unwrap(),
+            vec![true, true, true, false]
+        );
     }
 
     fn parsed(rows: Vec<RawTransaction>) -> Parsed {
         Parsed {
             rows,
-            skipped: 0,
-            other_currency: 0,
-            balance: None,
+            ..Default::default()
         }
     }
 

@@ -7,7 +7,7 @@ import { cx, ErrorNote, PrivacyToggle, Sheet } from "./components/ui";
 import { isLang, lang, setLang, t } from "./lib/i18n";
 import { dismissSplash } from "./lib/splash";
 import { isMasked, usePrivacy } from "./lib/privacy";
-import { IS_MAC, isTouch, keys } from "./lib/platform";
+import { IS_MAC, isTouch, keys, useCompact } from "./lib/platform";
 import { afterBack, navigateTo, startHistory } from "./lib/history";
 import { prefetch } from "./lib/hooks";
 import { afterFirstSync, useAutoSync } from "./lib/sync";
@@ -16,6 +16,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { LockScreen, PIN_CHANGED } from "./components/LockScreen";
 import { SyncConflict } from "./components/SyncConflict";
 import { BankSyncHost, useBankAutoSync } from "./components/BankSync";
+import { ImportHost, openImport } from "./components/ImportDialog";
 import { useWealthfolioAutoSync } from "./components/Wealthfolio";
 import { SyncStatusDock } from "./components/SyncStatus";
 import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
@@ -38,12 +39,12 @@ const RAIL = [...NAV.slice(0, 4), { route: "statistics" as const, label: t("Stat
 
 const tabFor = (route: Route): Route => (route === "statistics" ? "overview" : route);
 
-const ADD: { label: string; icon: LucideIcon; params: RouteParams }[] = [
+const ADD: { label: string; icon: LucideIcon; params?: RouteParams }[] = [
   { label: t("New transaction"), icon: Plus, params: { new: "1" } },
-  { label: t("Import bank statement"), icon: Upload, params: { import: "1" } },
+  { label: t("Import"), icon: Upload },
 ];
 
-const ONE_SHOT = new Set(["new", "import", "open", "draft", "review"]);
+const ONE_SHOT = new Set(["new", "open", "draft", "review"]);
 
 const lasting = (params: RouteParams): RouteParams => Object.fromEntries(Object.entries(params).filter(([k]) => !ONE_SHOT.has(k)));
 
@@ -86,6 +87,12 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(() => window.matchMedia(DARK_QUERY).matches);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  const compact = useCompact();
+  const add = (a: (typeof ADD)[number]) => {
+    setAdding(false);
+    const params = a.params;
+    afterBack(params ? () => go("transactions", params) : openImport);
+  };
   const [locked, setLocked] = useState<boolean | null>(null);
   const pinOn = useRef(false);
   const [splashGone, setSplashGone] = useState(false);
@@ -285,9 +292,10 @@ export default function App() {
           <div className="flex items-center justify-end gap-1 md:pr-2">
             <button
               type="button"
-              onClick={() => setAdding(true)}
-              aria-label={t("Add")}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg/70 hover:bg-hover hover:text-fg md:hidden touch:size-11 touch:rounded-lg"
+              onClick={() => (compact ? setAdding(true) : openImport())}
+              aria-label={compact ? t("Add") : t("Import")}
+              title={compact ? undefined : t("Import")}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg/70 hover:bg-hover hover:text-fg touch:size-11 touch:rounded-lg"
             >
               <Plus className="size-4 touch:size-5" />
             </button>
@@ -354,17 +362,15 @@ export default function App() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <SyncConflict onDownloaded={reloadSettings} />
       <BankSyncHost />
+      <ImportHost />
       <SyncStatusDock />
-      <Sheet open={adding} onClose={() => setAdding(false)} title={t("Add")}>
+      <Sheet open={adding && compact} onClose={() => setAdding(false)} title={t("Add")}>
         <div className="flex flex-col gap-1">
           {ADD.map((a) => (
             <button
               key={a.label}
               type="button"
-              onClick={() => {
-                setAdding(false);
-                afterBack(() => go("transactions", a.params));
-              }}
+              onClick={() => add(a)}
               className="flex h-12 items-center gap-3 rounded-lg px-3 text-left text-body active:bg-hover"
             >
               <a.icon className="size-5 text-fg/70" />

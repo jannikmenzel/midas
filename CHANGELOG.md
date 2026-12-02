@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Several Wealthfolio accounts can go into one Midas account. Their orders are merged and their daily values added up
+- Files with bookings and orders import into the clearing account and the depot in one step
+- Trade Republic exports are recognised by their own adapter, with fees and taxes in the clearing account balance
+- The import preview counts new, known and skipped rows, and lists every skipped row with its reason
+
+### Changed
+
+- Import has one place, under + in the title bar, on all devices. The buttons on the Transactions and Wealth pages are gone
+- The benchmark no longer shows a line marker next to its return
+- Bookings from another source are recognised by IBAN in the text, by the known name inside the purpose and, for broker orders, by an existing savings booking of the same amount
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

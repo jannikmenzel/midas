@@ -69,6 +69,10 @@ pub const ALL: &[Migration] = &[
         sql: include_str!("../migrations/0.7.0.sql"),
         data: None,
     },
+    Migration {
+        sql: include_str!("../migrations/0.7.1.sql"),
+        data: None,
+    },
 ];
 
 #[cfg(test)]
@@ -130,5 +134,28 @@ mod tests {
             })
             .unwrap();
         assert_eq!(broken, 0);
+    }
+
+    #[test]
+    fn wealthfolio_links_move_to_their_own_table() {
+        let conn = Connection::open_in_memory().unwrap();
+        for migration in &ALL[..5] {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO bank_connections (id, kind, name, created_at) VALUES ('wf', 'wealthfolio', 'Wealthfolio', '');
+             INSERT INTO accounts (id, name, kind, created_at, connection_id, connection_ref)
+               VALUES ('depot', 'Depot', 'depot', '', 'wf', 'wf-1'), ('giro', 'Giro', 'checking', '', NULL, NULL);",
+        )
+        .unwrap();
+        conn.execute_batch(ALL[5].sql).unwrap();
+        let links: Vec<(String, String)> = conn
+            .prepare("SELECT remote_id, account_id FROM account_sources")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(links, vec![("wf-1".to_string(), "depot".to_string())]);
     }
 }

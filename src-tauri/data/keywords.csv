@@ -76,6 +76,7 @@ Dividende;investment-income
 Ausschüttung;investment-income
 Zinsen;investment-income
 Zinsgutschrift;investment-income
+Interest payment;investment-income
 Habenzinsen;investment-income
 Kupon;investment-income
 Mieteinnahme;rental-income
@@ -88,3 +89,6 @@ Refund;refunds
 Rückzahlung;refunds
 Sparplan;savings
 Wertpapierkauf;savings
+Savings plan;savings
+Buy trade;savings
+Sell trade;savings

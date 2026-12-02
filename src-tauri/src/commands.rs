@@ -7,11 +7,11 @@ use crate::assets::{
 use crate::categories::{Category, CategoryInput};
 use crate::contracts::{Contract, ContractInput, ContractOverview};
 use crate::db::AppState;
-use crate::depot_import::{TradeDraft, TradeMapping, TradePreview};
+use crate::depot_import::{TradeDraft, TradeMapping};
 use crate::detect::Suggestion;
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
-use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportLogPage, ImportResult};
+use crate::import::{CsvMapping, ImportDraft, ImportLogPage, ImportPreview, ImportResult};
 use crate::networth::{NetWorth, Performance, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
 use crate::reserve::Reserve;
@@ -206,10 +206,9 @@ commands! {
     write refunds::link_refunds(first: String, second: String) -> (), "Links one income and one expense as a refund pair by id, replacing their previous refund links. Either id may come first.";
     write refunds::unlink_refund(id: String) -> (), "Removes the refund link of a booking and its paired booking.";
 
-    app import::csv_preview(bytes: Vec<u8>) -> CsvPreview, "Reads a bank statement CSV.";
+    app import::import_preview(bytes: Vec<u8>) -> ImportPreview, "Reads a bank or broker CSV and finds its bookings and orders.";
     app import::csv_import(account_id: String, file_name: Option<String>, bytes: Vec<u8>, mapping: CsvMapping) -> ImportResult, "Imports a bank statement CSV.";
     app import::csv_draft(account_id: String, bytes: Vec<u8>, mapping: CsvMapping) -> ImportDraft, "Previews a bank statement import.";
-    app depot_import::trade_csv_preview(bytes: Vec<u8>) -> TradePreview, "Reads a broker CSV.";
     app depot_import::trade_csv_import(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> ImportResult, "Imports a broker CSV.";
     app depot_import::trade_csv_draft(account_id: String, bytes: Vec<u8>, mapping: TradeMapping) -> TradeDraft, "Previews a broker import.";
     app import::list_imports_page(limit: i64, offset: i64) -> ImportLogPage, "Lists a page of bank and broker imports with file name, account, counts and time, newest first.";

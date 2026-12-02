@@ -288,12 +288,8 @@ export type CsvMapping = {
   related_col: number | null;
   creditor_col: number | null;
   mandate_col: number | null;
+  format: string | null;
 };
-
-export interface CsvPreview {
-  rows: string[][];
-  mapping: CsvMapping;
-}
 
 export type TradeMapping = {
   delimiter: string;
@@ -308,11 +304,14 @@ export type TradeMapping = {
   amount_col: number | null;
   fees_col: number | null;
   taxes_col: number | null;
+  format: string | null;
 };
 
-export interface TradePreview {
+export interface ImportPreview {
   rows: string[][];
-  mapping: TradeMapping;
+  format: string | null;
+  bookings: CsvMapping | null;
+  orders: TradeMapping | null;
 }
 
 export interface DraftRow {
@@ -332,9 +331,16 @@ export interface BalanceCheck {
   midas_cents: number;
 }
 
+export interface SkippedRow {
+  row: number;
+  reason: string;
+  text: string;
+}
+
 export interface ImportDraft {
   rows: DraftRow[];
   skipped: number;
+  skipped_rows: SkippedRow[];
   other_currency: number;
   balance: BalanceCheck | null;
 }
@@ -353,6 +359,7 @@ export interface TradeDraftRow {
 export interface TradeDraft {
   rows: TradeDraftRow[];
   skipped: number;
+  skipped_rows: SkippedRow[];
 }
 
 export interface BankConnection {
@@ -372,6 +379,7 @@ export interface WealthfolioInfo {
   synced_at: string | null;
   error: string | null;
   links: Record<string, string>;
+  names: Record<string, string>;
   blocked: string[];
   history_missing: boolean;
 }
@@ -781,12 +789,11 @@ export const api = {
   applyRules: () => invoke<number>("apply_rules"),
   previewRule: (input: RuleInput) => invoke<number>("preview_rule", { input }),
 
-  csvPreview: (bytes: number[]) => invoke<CsvPreview>("csv_preview", { bytes }),
+  importPreview: (bytes: number[]) => invoke<ImportPreview>("import_preview", { bytes }),
   csvImport: (accountId: string, fileName: string | null, bytes: number[], mapping: CsvMapping) =>
     invoke<ImportResult>("csv_import", { accountId, fileName, bytes, mapping }),
   csvDraft: (accountId: string, bytes: number[], mapping: CsvMapping) => invoke<ImportDraft>("csv_draft", { accountId, bytes, mapping }),
   tradeCsvDraft: (accountId: string, bytes: number[], mapping: TradeMapping) => invoke<TradeDraft>("trade_csv_draft", { accountId, bytes, mapping }),
-  tradeCsvPreview: (bytes: number[]) => invoke<TradePreview>("trade_csv_preview", { bytes }),
   tradeCsvImport: (accountId: string, bytes: number[], mapping: TradeMapping) => invoke<ImportResult>("trade_csv_import", { accountId, bytes, mapping }),
   listImports: () => invoke<ImportLogEntry[]>("list_imports"),
   listImportsPage: (limit: number, offset: number) => invoke<ImportLogPage>("list_imports_page", { limit, offset }),
@@ -835,7 +842,7 @@ export const api = {
   wealthfolioInfo: () => invoke<WealthfolioInfo>("wealthfolio_info"),
   saveWealthfolio: (url: string, key: string | null) => invoke<WealthfolioInfo>("save_wealthfolio", { url, key }),
   wealthfolioAccounts: () => invoke<WealthfolioAccount[]>("wealthfolio_accounts"),
-  linkWealthfolio: (wealthfolioId: string, accountId: string | null) => invoke<WealthfolioInfo>("link_wealthfolio", { wealthfolioId, accountId }),
+  linkWealthfolio: (wealthfolioId: string, name: string, accountId: string | null) => invoke<WealthfolioInfo>("link_wealthfolio", { wealthfolioId, name, accountId }),
   wealthfolioSync: () => invoke<WealthfolioSync>("wealthfolio_sync"),
 
   syncSettings: () => invoke<SyncInfo>("sync_settings"),

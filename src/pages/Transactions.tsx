@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeftRight, CheckCheck, Clock, Diff, Link2, ListChecks, Plus, RotateCcw, Shapes, Upload, Wallet, X } from "lucide-react";
+import { ArrowLeftRight, CheckCheck, Clock, Diff, Link2, ListChecks, Plus, RotateCcw, Shapes, Wallet, X } from "lucide-react";
 import { api, canResetTransaction, errorMessage, type Contract, type Transaction, type TransactionFilter, type TransactionKind, type TransactionPage } from "../lib/api";
 import { date, money, PERIODS, periodRange, type PeriodKey } from "../lib/format";
 import { useAsync, useDebounced, useQuery } from "../lib/hooks";
@@ -10,7 +10,6 @@ import { dataChanged, useApp, useDataChanged } from "../lib/nav";
 import { useCompact } from "../lib/platform";
 import { useBackClose, useEscape } from "../components/overlay";
 import { TransactionSheet, type TransactionTarget } from "../components/TransactionSheet";
-import { ImportDialog } from "../components/ImportDialog";
 import { clearNewBookings, newBookings } from "../components/BankSync";
 import { DeleteButton } from "../components/DeleteButton";
 import { DateScrubber, monthsBetween } from "../components/DateScrubber";
@@ -287,7 +286,6 @@ export default function Transactions() {
   const [fresh] = useState(newBookings);
   useEffect(() => () => clearNewBookings(fresh), [fresh]);
   const [sheet, setSheet] = useState<TransactionTarget>(params.new === "1" ? { new: true } : null);
-  const [importing, setImporting] = useState(params.import === "1");
   const debounced = useDebounced(search);
 
   const dateQuery = useMemo(() => parseDateQuery(debounced), [debounced]);
@@ -444,9 +442,6 @@ export default function Transactions() {
                 <span className="tabular border-l border-line pl-1.5 font-medium">{reviewCount}</span>
               </Button>
             )}
-            <Button icon={<Upload className="size-3.5" />} onClick={() => setImporting(true)} disabled={!accountList.length} className="max-md:hidden">
-              {t("Import")}
-            </Button>
           </>
         }
         primary={{
@@ -604,7 +599,6 @@ export default function Transactions() {
       {selected.size > 0 && <div aria-hidden className="h-16 max-md:h-24" />}
 
       <TransactionSheet target={sheet} accounts={accountList} categories={categoryList} onClose={() => setSheet(null)} />
-      <ImportDialog open={importing} onClose={() => setImporting(false)} accounts={accountList} />
       <ReviewDeck open={reviewing} onClose={() => setReviewing(false)} categories={categoryList} />
     </div>
   );

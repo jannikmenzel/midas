@@ -125,7 +125,7 @@ function AccountChoice({ info, onInfo }: { info: WealthfolioInfo; onInfo: (info:
         });
         dataChanged();
       }
-      onInfo(await api.linkWealthfolio(wf.id, accountId));
+      onInfo(await api.linkWealthfolio(wf.id, wf.name, accountId));
       if (accountId) report(toast, await runWealthfolioSync());
     } catch (e) {
       toast.error(errorMessage(e));
@@ -137,10 +137,11 @@ function AccountChoice({ info, onInfo }: { info: WealthfolioInfo; onInfo: (info:
   return (
     <div className="flex flex-col gap-1">
       <span className="text-xs font-medium text-muted">{t("Accounts")}</span>
+      <span className="text-xs text-muted">{t("Several Wealthfolio accounts can go into the same Midas account.")}</span>
       <ul className="divide-y divide-line">
         {remote.map((wf) => {
           const kinds = holdsSecurities(wf) ? DEPOT_KINDS : MONEY_KINDS;
-          const linked = Object.entries(info.links).find(([, id]) => id === wf.id)?.[0] ?? "";
+          const linked = info.links[wf.id] ?? "";
           return (
             <li key={wf.id} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <span className="min-w-0 truncate text-body">{[wf.name, wf.group].filter(Boolean).join(" · ")}</span>
@@ -263,14 +264,16 @@ export function WealthfolioCard() {
 export function WealthfolioSource({ accountId, otherwise }: { accountId: string; otherwise?: ReactNode }) {
   const [info] = useWealthfolioInfo();
   if (!info) return null;
-  if (!info.url || !info.links[accountId]) return <>{otherwise}</>;
+  const remotes = Object.keys(info.links).filter((remote) => info.links[remote] === accountId);
+  if (!info.url || !remotes.length) return <>{otherwise}</>;
+  const names = remotes.map((remote) => info.names[remote]).filter(Boolean).sort();
   return (
     <section className="flex flex-col gap-1" aria-label={t("Automatic import")}>
       <span className="text-xs font-medium text-muted">{t("Automatic import")}</span>
       <div className="flex items-center gap-3 rounded-md border border-line px-3 py-2.5">
         <RefreshCw className="size-4 shrink-0 text-muted" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-body">Wealthfolio</div>
+          <div className="truncate text-body">{["Wealthfolio", names.join(", ")].filter(Boolean).join(" · ")}</div>
           <div className="text-xs text-muted">{info.synced_at ? t("Fetched {time}", { time: relativeTime(info.synced_at) }) : t("Not fetched yet")}</div>
         </div>
       </div>

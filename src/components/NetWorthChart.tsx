@@ -98,7 +98,6 @@ export function TrendChart({ dates, main, base = null, baseLabel, format, zero =
           <div className="tabular font-medium">{format(main[hover])}</div>
           {baseValue !== null && (
             <div className="flex gap-1 text-muted">
-              {baseLabel && <span className="h-0.5 w-2.5 shrink-0 self-center rounded-full" style={{ background: BENCHMARK_COLOR }} />}
               {baseLabel && <span className="min-w-0 truncate">{baseLabel}</span>}
               <span className="tabular ml-auto shrink-0">{format(baseValue)}</span>
             </div>

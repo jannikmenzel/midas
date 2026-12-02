@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, LineChart, Plus, RefreshCw, Upload } from "lucide-react";
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, LineChart, Plus, RefreshCw } from "lucide-react";
 import { api, errorMessage, type Holding, type Point, type Range, type Security, type Trade } from "../lib/api";
 import { date, money, relativeTime } from "../lib/format";
 import { useQuery } from "../lib/hooks";
@@ -8,10 +8,9 @@ import { t } from "../lib/i18n";
 import { SECURITY_KINDS, TRADE_KINDS } from "../lib/labels";
 import { dataChanged, useApp, useDataChanged } from "../lib/nav";
 import { percent, price, quantity } from "../lib/units";
-import { BENCHMARK_COLOR, NetWorthChart, ReturnChart, type Series } from "../components/NetWorthChart";
+import { NetWorthChart, ReturnChart, type Series } from "../components/NetWorthChart";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { SecuritySheet, TradeSheet, type SecurityTarget, type TradeTarget } from "../components/DepotSheets";
-import { ImportDialog } from "../components/ImportDialog";
 import { EmergencyFund } from "../components/EmergencyFund";
 import { Amount, AnimatedMoney, Button, Card, cx, Empty, PageHeader, PickSelect, Segmented, Skeleton, Tabs, useToast } from "../components/ui";
 
@@ -131,7 +130,7 @@ function HoldingRow({ h, onOpen }: { h: Holding; onOpen: () => void }) {
   );
 }
 
-function Positions({ onSecurity, onTrade, onImport }: { onSecurity: (s: Security) => void; onTrade: (t: TradeTarget) => void; onImport: () => void }) {
+function Positions({ onSecurity, onTrade }: { onSecurity: (s: Security) => void; onTrade: (t: TradeTarget) => void }) {
   const toast = useToast();
   const { settings, reloadSettings } = useApp();
   const portfolio = useQuery(queries.portfolio());
@@ -194,9 +193,6 @@ function Positions({ onSecurity, onTrade, onImport }: { onSecurity: (s: Security
                 {t("Update prices")}
               </Button>
             )}
-            <Button size="sm" icon={<Upload className="size-3.5" />} onClick={onImport}>
-              {t("Import")}
-            </Button>
             <Button size="sm" variant="primary" icon={<Plus className="size-3.5" />} onClick={() => onTrade({ new: true })}>
               {t("Order")}
             </Button>
@@ -284,7 +280,6 @@ function Brokerage({ range, onRange, switcher }: { range: Range; onRange: (r: Ra
   const bench = p?.benchmark?.return_pct ?? null;
   const versus = p && bench !== null && (
     <>
-      <span className="mr-1.5 inline-block h-0.5 w-3 rounded-full align-middle" style={{ background: BENCHMARK_COLOR }} aria-hidden />
       {bench < p.return_pct && <ArrowDown className="mr-0.5 inline size-3.5 align-[-2px] text-neg" aria-label={t("Worse than your depot")} />}
       {bench > p.return_pct && <ArrowUp className="mr-0.5 inline size-3.5 align-[-2px] text-pos" aria-label={t("Better than your depot")} />}
       <span className="tabular">{percent(bench)}</span>
@@ -400,7 +395,6 @@ export default function Wealth() {
   const [accountSheet, setAccountSheet] = useState<AccountTarget>(null);
   const [securitySheet, setSecuritySheet] = useState<SecurityTarget>(null);
   const [tradeSheet, setTradeSheet] = useState<TradeTarget>(null);
-  const [importing, setImporting] = useState(false);
   const worth = useQuery(queries.netWorth());
   const history = useQuery(queries.history(range));
   const accounts = useQuery(queries.accounts());
@@ -503,7 +497,7 @@ export default function Wealth() {
         <div ref={panels}>
           <div hidden={tab !== "positions"}>
             {hasDepot ? (
-              <Positions onSecurity={(s) => setSecuritySheet(s)} onTrade={setTradeSheet} onImport={() => setImporting(true)} />
+              <Positions onSecurity={(s) => setSecuritySheet(s)} onTrade={setTradeSheet} />
             ) : (
               <Card>
                 <Empty
@@ -526,7 +520,6 @@ export default function Wealth() {
       </div>
 
       <AccountSheet target={accountSheet} onClose={() => setAccountSheet(null)} />
-      <ImportDialog open={importing} onClose={() => setImporting(false)} accounts={accountList} mode="trades" />
       <SecuritySheet
         target={securitySheet}
         onClose={() => setSecuritySheet(null)}

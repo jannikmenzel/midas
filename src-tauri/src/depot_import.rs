@@ -9,8 +9,7 @@ use crate::assets::{check_position, save_security, valid_isin, SecurityInput, QT
 use crate::error::{msg, AppResult};
 use crate::i18n::tr;
 use crate::import::{
-    check_size, decode, delimiter, has, parse_date_any, parse_decimal, read_rows, rows_of,
-    ImportResult, MAX_CENTS,
+    has, parse_date_any, parse_decimal, rows_of, summary, ImportResult, Skipped, MAX_CENTS,
 };
 use crate::util::{iso, new_id, now_ts};
 
@@ -28,12 +27,8 @@ pub struct TradeMapping {
     pub amount_col: Option<usize>,
     pub fees_col: Option<usize>,
     pub taxes_col: Option<usize>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct TradePreview {
-    pub rows: Vec<Vec<String>>,
-    pub mapping: TradeMapping,
+    #[serde(default)]
+    pub format: Option<String>,
 }
 
 struct Field {
@@ -190,7 +185,7 @@ fn guess_decimal(rows: &[Vec<String>], start: usize, cols: &[Option<usize>]) -> 
     }
 }
 
-fn guess_mapping(rows: &[Vec<String>]) -> TradeMapping {
+pub(crate) fn guess_mapping(rows: &[Vec<String>]) -> TradeMapping {
     let lower = |r: &Vec<String>| r.iter().map(|c| c.to_lowercase()).collect::<Vec<_>>();
     let none = HashSet::new();
     let header = rows.iter().take(30).position(|r| {
@@ -235,22 +230,6 @@ fn guess_mapping(rows: &[Vec<String>]) -> TradeMapping {
     )
     .to_string();
     m
-}
-
-pub fn trade_csv_preview(_conn: &Connection, bytes: Vec<u8>) -> AppResult<TradePreview> {
-    check_size(&bytes)?;
-    let text = decode(&bytes);
-    let delim = delimiter(&text);
-    let rows = read_rows(&text, delim);
-    if rows.is_empty() {
-        return Err(msg(tr!("The file is empty", "Die Datei ist leer")));
-    }
-    let mut mapping = guess_mapping(&rows);
-    mapping.delimiter = (delim as char).to_string();
-    Ok(TradePreview {
-        rows: rows.into_iter().take(60).collect(),
-        mapping,
-    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -312,7 +291,10 @@ fn classify(text: &str) -> Option<&'static str> {
     }
 }
 
-pub fn parse_with(rows: &[Vec<String>], m: &TradeMapping) -> AppResult<(Vec<RawTrade>, usize)> {
+pub fn parse_with(
+    rows: &[Vec<String>],
+    m: &TradeMapping,
+) -> AppResult<(Vec<RawTrade>, Vec<Skipped>)> {
     let date_col = m
         .date_col
         .ok_or_else(|| msg(tr!("Choose the date column", "Spalte für das Datum wählen")))?;
@@ -332,19 +314,35 @@ pub fn parse_with(rows: &[Vec<String>], m: &TradeMapping) -> AppResult<(Vec<RawT
         cell(r, c).and_then(|v| parse_decimal(&v, decimals, Some(sep)))
     };
     let start = m.header_row.map(|h| h + 1).unwrap_or(0);
+    let shown = [
+        Some(date_col),
+        m.kind_col,
+        m.name_col,
+        m.isin_col,
+        m.quantity_col,
+        m.amount_col,
+    ];
     let mut out = Vec::new();
-    let mut skipped = 0;
-    for r in rows.iter().skip(start) {
+    let mut skipped = Vec::new();
+    for (i, r) in rows.iter().enumerate().skip(start) {
+        let mut skip = |reason: String| {
+            skipped.push(Skipped {
+                row: i + 1,
+                reason,
+                text: summary(r, &shown),
+            })
+        };
         let failed = r
             .iter()
             .any(|c| FAILED.contains(&c.to_lowercase().as_str()));
         let Some(date) = cell(r, Some(date_col)).and_then(|d| parse_date_any(&d)) else {
-            skipped += 1;
+            skip(tr!("No date", "Kein Datum"));
             continue;
         };
         let raw_qty = num(r, m.quantity_col, 8).unwrap_or(0);
+        let kind_text = cell(r, m.kind_col).unwrap_or_default();
         let kind = match m.kind_col {
-            Some(c) => cell(r, Some(c)).and_then(|k| classify(&k)),
+            Some(_) => classify(&kind_text),
             None if raw_qty < 0 => Some("sell"),
             None => Some("buy"),
         };
@@ -352,16 +350,31 @@ pub fn parse_with(rows: &[Vec<String>], m: &TradeMapping) -> AppResult<(Vec<RawT
             .map(|i| i.to_uppercase().replace(' ', ""))
             .filter(|i| valid_isin(i));
         let name = cell(r, m.name_col);
-        let (Some(kind), false, true) = (kind, failed, isin.is_some() || name.is_some()) else {
-            skipped += 1;
+        if failed {
+            skip(tr!("Cancelled or failed", "Storniert oder fehlgeschlagen"));
+            continue;
+        }
+        let Some(kind) = kind else {
+            skip(if kind_text.is_empty() {
+                tr!("No order type", "Keine Orderart")
+            } else {
+                tr!(
+                    "\"{kind_text}\" is not an order",
+                    "\"{kind_text}\" ist keine Order"
+                )
+            });
             continue;
         };
+        if isin.is_none() && name.is_none() {
+            skip(tr!("No ISIN or security", "Keine ISIN und kein Wertpapier"));
+            continue;
+        }
         let quantity = raw_qty.abs();
         let amount = num(r, m.amount_col, 2).map(i64::abs).unwrap_or(0);
         let fees = num(r, m.fees_col, 2).map(i64::abs).unwrap_or(0);
         let taxes = num(r, m.taxes_col, 2).map(i64::abs).unwrap_or(0);
         if [amount, fees, taxes].iter().any(|v| *v > MAX_CENTS) || quantity > MAX_QUANTITY {
-            skipped += 1;
+            skip(tr!("Amount implausible", "Betrag unplausibel"));
             continue;
         }
         let price = match kind {
@@ -389,7 +402,11 @@ pub fn parse_with(rows: &[Vec<String>], m: &TradeMapping) -> AppResult<(Vec<RawT
             _ => quantity > 0 && price > 0,
         };
         if !ok {
-            skipped += 1;
+            skip(if kind == "dividend" {
+                tr!("No amount", "Kein Betrag")
+            } else {
+                tr!("Quantity or price missing", "Stückzahl oder Kurs fehlt")
+            });
             continue;
         }
         let dividend = kind == "dividend";
@@ -624,15 +641,22 @@ pub fn ingest(
     })
 }
 
+pub fn parse(rows: &[Vec<String>], m: &TradeMapping) -> AppResult<(Vec<RawTrade>, Vec<Skipped>)> {
+    match &m.format {
+        Some(id) => Ok((crate::adapters::by_id(id)?.orders)(rows)),
+        None => parse_with(rows, m),
+    }
+}
+
 pub fn trade_csv_import(
     conn: &Connection,
     account_id: String,
     bytes: Vec<u8>,
     mapping: TradeMapping,
 ) -> AppResult<ImportResult> {
-    let (parsed, skipped) = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
+    let (parsed, skipped) = parse(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
     crate::db::backup_before_import(conn)?;
-    ingest(conn, &account_id, parsed, skipped)
+    ingest(conn, &account_id, parsed, skipped.len())
 }
 
 #[derive(Debug, Serialize)]
@@ -651,6 +675,7 @@ pub struct TradeDraftRow {
 pub struct TradeDraft {
     pub rows: Vec<TradeDraftRow>,
     pub skipped: usize,
+    pub skipped_rows: Vec<Skipped>,
 }
 
 pub fn trade_csv_draft(
@@ -659,7 +684,7 @@ pub fn trade_csv_draft(
     bytes: Vec<u8>,
     mapping: TradeMapping,
 ) -> AppResult<TradeDraft> {
-    let (parsed, skipped) = parse_with(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
+    let (parsed, skipped) = parse(&rows_of(&bytes, &mapping.delimiter)?, &mapping)?;
     let securities = parsed
         .iter()
         .map(|t| find_security(conn, t))
@@ -684,7 +709,11 @@ pub fn trade_csv_draft(
             duplicate,
         })
         .collect();
-    Ok(TradeDraft { rows, skipped })
+    Ok(TradeDraft {
+        rows,
+        skipped: skipped.len(),
+        skipped_rows: skipped,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -927,6 +956,7 @@ mod tests {
     use super::*;
     use crate::assets::{list_securities, list_trades, portfolio};
     use crate::db::open_in_memory;
+    use crate::import::read_rows;
 
     const SCALABLE: &str = "date;time;status;reference;description;assetType;type;isin;shares;price;amount;fee;tax;currency\n\
 2026-01-15;10:01:02;Executed;\"SCAL1\";\"Vanguard FTSE All-World UCITS ETF\";Security;Savings plan;IE00BK5BQT80;1,234;112,40;-138,70;0,00;0,00;EUR\n\
@@ -949,9 +979,10 @@ mod tests {
     }
 
     fn mapping(csv: &str) -> TradeMapping {
-        trade_csv_preview(&open_in_memory(), csv.as_bytes().to_vec())
+        crate::import::import_preview(&open_in_memory(), csv.as_bytes().to_vec())
             .unwrap()
-            .mapping
+            .orders
+            .unwrap()
     }
 
     fn import(conn: &Connection, csv: &str) -> AppResult<ImportResult> {

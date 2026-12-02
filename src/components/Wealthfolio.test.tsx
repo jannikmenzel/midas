@@ -20,7 +20,7 @@ vi.mock("../lib/api", async (original) => {
   return { ...mod, api: { ...mod.api, ...mock } };
 });
 
-const empty: WealthfolioInfo = { url: "", has_key: false, synced_at: null, error: null, links: {}, blocked: [], history_missing: false };
+const empty: WealthfolioInfo = { url: "", has_key: false, synced_at: null, error: null, links: {}, names: {}, blocked: [], history_missing: false };
 const connected: WealthfolioInfo = { ...empty, url: "https://wf.example.com", has_key: true };
 
 const account = (id: string, name: string, kind: Account["kind"]): Account => ({
@@ -73,12 +73,12 @@ describe("Wealthfolio", () => {
   it("creates a new account for a Wealthfolio account and fetches it", async () => {
     mock.wealthfolioInfo.mockResolvedValue(connected);
     mock.saveAccount.mockResolvedValue("new-depot");
-    mock.linkWealthfolio.mockResolvedValue({ ...connected, links: { "new-depot": "wf-depot" } });
+    mock.linkWealthfolio.mockResolvedValue({ ...connected, links: { "wf-depot": "new-depot" } });
     card();
     fireEvent.click(await screen.findByRole("button", { name: "Brokerage" }));
     fireEvent.click(await screen.findByRole("button", { name: "Create new account" }));
     await waitFor(() => expect(mock.saveAccount).toHaveBeenCalledWith(expect.objectContaining({ name: "Brokerage", kind: "depot", institution: "Beispielbroker" })));
-    await waitFor(() => expect(mock.linkWealthfolio).toHaveBeenCalledWith("wf-depot", "new-depot"));
+    await waitFor(() => expect(mock.linkWealthfolio).toHaveBeenCalledWith("wf-depot", "Brokerage", "new-depot"));
     await waitFor(() => expect(mock.wealthfolioSync).toHaveBeenCalled());
   });
 
@@ -91,9 +91,9 @@ describe("Wealthfolio", () => {
   });
 
   it("shows the source in a linked account and the bank link otherwise", async () => {
-    mock.wealthfolioInfo.mockResolvedValue({ ...connected, links: { giro: "wf-cash" } });
+    mock.wealthfolioInfo.mockResolvedValue({ ...connected, links: { "wf-depot": "giro", "wf-bonds": "giro" }, names: { "wf-depot": "Brokerage", "wf-bonds": "Anleihen" } });
     const { rerender } = render(<WealthfolioSource accountId="giro" otherwise={<span>Bankabruf</span>} />);
-    expect(await screen.findByText("Wealthfolio")).toBeTruthy();
+    expect(await screen.findByText("Wealthfolio · Anleihen, Brokerage")).toBeTruthy();
     expect(screen.queryByText("Bankabruf")).toBeNull();
     rerender(<WealthfolioSource accountId="other" otherwise={<span>Bankabruf</span>} />);
     expect(await screen.findByText("Bankabruf")).toBeTruthy();
@@ -126,12 +126,12 @@ describe("Wealthfolio", () => {
           <Start />
         </ToastProvider>,
       );
-    mock.wealthfolioInfo.mockResolvedValue({ ...connected, links: { depot: "wf-depot" }, synced_at: new Date().toISOString() });
+    mock.wealthfolioInfo.mockResolvedValue({ ...connected, links: { "wf-depot": "depot" }, synced_at: new Date().toISOString() });
     start();
     await waitFor(() => expect(mock.wealthfolioInfo).toHaveBeenCalled());
     await act(async () => {});
     expect(mock.wealthfolioSync).not.toHaveBeenCalled();
-    mock.wealthfolioInfo.mockResolvedValue({ ...connected, links: { depot: "wf-depot" }, synced_at: "2026-01-01T08:00:00Z" });
+    mock.wealthfolioInfo.mockResolvedValue({ ...connected, links: { "wf-depot": "depot" }, synced_at: "2026-01-01T08:00:00Z" });
     start();
     await waitFor(() => expect(mock.wealthfolioSync).toHaveBeenCalledTimes(1));
   });

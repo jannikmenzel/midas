@@ -71,13 +71,16 @@ Passwords are kept in the secure storage of the system. The optional app lock us
 
 ## Importing
 
-Export your transactions from online banking or the order history from your broker as CSV, then use **Import** on the Transactions or Wealth page. Midas detects the columns, and each one can be reassigned in the **Table** view. Tested with DKB, Sparkasse (CSV and CAMT), PayPal, Scalable Capital, Trade Republic and Portfolio Performance.
+Export your transactions from online banking or the order history from your broker as CSV, then choose **Import** under **+**. Midas detects the columns, and each one can be reassigned in the **Table** view. Tested with DKB, Sparkasse (CSV and CAMT), PayPal, Scalable Capital, Trade Republic and Portfolio Performance.
 
 - Bookings that are already in the account are recognised, whatever source they came from. Pending bookings, rows in another currency and PayPal holds are left out.
 - If the file has a balance column, Midas compares it with the account and warns about a difference.
 - Transfers between your own accounts are linked, and recurring payments are matched to their contracts.
+- A file with bookings and orders goes into two accounts in one step: the bookings into the clearing account, the orders into the depot. Midas remembers both for the next file.
+- Formats that don't fit the general column detection get their own adapter, so far Trade Republic. Midas recognises them by their columns, and the **Table** view is not needed.
+- Rows Midas leaves out are listed under **Skipped** with the reason.
 
-Accounts can also come automatically from [Wealthfolio](https://wealthfolio.app). Create an API key in Wealthfolio with `accounts:read`, `activities:read` and `holdings:read` and enter the address and the key under **Settings**. The address has to use https, plain http only works inside your home network. Midas then lists your Wealthfolio accounts. For each one, pick an existing Midas account, let Midas create a new one, or leave it out. Midas fetches on the first start of the day and on **Fetch**.
+Accounts can also come automatically from [Wealthfolio](https://wealthfolio.app). Create an API key in Wealthfolio with `accounts:read`, `activities:read` and `holdings:read` and enter the address and the key under **Settings**. The address has to use https, plain http only works inside your home network. Midas then lists your Wealthfolio accounts. For each one, pick an existing Midas account, let Midas create a new one, or leave it out. Several Wealthfolio accounts can go into the same Midas account, for example a brokerage and a bond account into one depot. Midas fetches on the first start of the day and on **Fetch**.
 
 - Depots get their orders. New ones are added, changed ones updated, deleted ones removed, and matching orders from an earlier CSV import are taken over instead of doubled. They also get their daily value, which the net worth, depot and brokerage charts on the Wealth page are based on.
 - Cash accounts such as a clearing or savings account get deposits, withdrawals, interest, fees and taxes as normal bookings, with the same duplicate and balance check as a CSV import.

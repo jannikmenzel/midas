@@ -225,11 +225,13 @@ pub fn store(
                 purpose: clean(b.purpose),
                 creditor: clean(b.creditor),
                 mandate: clean(b.mandate),
+                order: false,
             })
             .collect(),
         skipped: 0,
         other_currency: other.len(),
         balance,
+        ..Default::default()
     };
     ingest_synced(conn, account_id, "fints", parsed)
 }

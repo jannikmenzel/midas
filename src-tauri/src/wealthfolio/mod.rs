@@ -59,6 +59,7 @@ pub struct WealthfolioInfo {
     pub synced_at: Option<String>,
     pub error: Option<String>,
     pub links: BTreeMap<String, String>,
+    pub names: BTreeMap<String, String>,
     pub blocked: Vec<String>,
     pub history_missing: bool,
 }
@@ -67,11 +68,25 @@ fn info(conn: &Connection) -> AppResult<WealthfolioInfo> {
     let link = connection(conn)?;
     let id = link.as_ref().map(|l| l.id.clone());
     let mut stmt = conn.prepare(
-        "SELECT id, connection_ref FROM accounts WHERE connection_id = ?1 AND connection_ref IS NOT NULL",
+        "SELECT remote_id, account_id, name FROM account_sources WHERE connection_id = ?1",
     )?;
-    let links = stmt
-        .query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let sources = stmt
+        .query_map(params![id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let names = sources
+        .iter()
+        .filter_map(|(remote, _, name)| Some((remote.clone(), name.clone()?)))
+        .collect();
+    let links = sources
+        .into_iter()
+        .map(|(remote, account, _)| (remote, account))
+        .collect();
     let mut stmt = conn.prepare(
         "SELECT id FROM accounts WHERE connection_id IS NOT NULL AND connection_id IS NOT ?1",
     )?;
@@ -79,7 +94,7 @@ fn info(conn: &Connection) -> AppResult<WealthfolioInfo> {
         .query_map(params![id], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     let history_missing: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.connection_id = ?1 AND a.connection_ref IS NOT NULL
+        "SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.id IN (SELECT account_id FROM account_sources WHERE connection_id = ?1)
            AND a.kind IN ('depot', 'crypto')
            AND coalesce((SELECT max(h.date) FROM account_history h WHERE h.account_id = a.id), '') < ?2)",
         params![id, iso(crate::util::today() - chrono::Duration::days(3))],
@@ -92,6 +107,7 @@ fn info(conn: &Connection) -> AppResult<WealthfolioInfo> {
         synced_at: link.as_ref().and_then(|l| l.synced_at.clone()),
         error: link.and_then(|l| l.error).filter(|e| !e.is_empty()),
         links,
+        names,
         blocked,
     })
 }
@@ -112,7 +128,11 @@ fn disconnect(conn: &Connection) -> AppResult<()> {
     if let Some(link) = connection(conn)? {
         forget_history(conn, "connection_id = ?1", params![link.id])?;
         conn.execute(
-            "UPDATE accounts SET connection_id = NULL, connection_ref = NULL WHERE connection_id = ?1",
+            "DELETE FROM account_sources WHERE connection_id = ?1",
+            params![link.id],
+        )?;
+        conn.execute(
+            "UPDATE accounts SET connection_id = NULL WHERE connection_id = ?1",
             params![link.id],
         )?;
         conn.execute(
@@ -137,7 +157,12 @@ fn remember(conn: &Connection, url: &str) -> AppResult<()> {
     Ok(())
 }
 
-pub fn link(conn: &Connection, wealthfolio_id: &str, account_id: Option<&str>) -> AppResult<()> {
+pub fn link(
+    conn: &Connection,
+    wealthfolio_id: &str,
+    name: Option<&str>,
+    account_id: Option<&str>,
+) -> AppResult<()> {
     let wf = connection(conn)?.ok_or_else(|| {
         msg(tr!(
             "Connect Wealthfolio in the settings first",
@@ -160,20 +185,34 @@ pub fn link(conn: &Connection, wealthfolio_id: &str, account_id: Option<&str>) -
             )));
         }
     }
-    forget_history(
-        conn,
-        "connection_id = ?1 AND connection_ref = ?2",
-        params![wf.id, wealthfolio_id],
-    )?;
-    conn.execute(
-        "UPDATE accounts SET connection_id = NULL, connection_ref = NULL WHERE connection_id = ?1 AND connection_ref = ?2",
-        params![wf.id, wealthfolio_id],
-    )?;
+    let previous: Option<String> = conn
+        .query_row(
+            "SELECT account_id FROM account_sources WHERE connection_id = ?1 AND remote_id = ?2",
+            params![wf.id, wealthfolio_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(previous) = previous {
+        forget_history(conn, "id = ?1", params![previous])?;
+        conn.execute(
+            "DELETE FROM account_sources WHERE connection_id = ?1 AND remote_id = ?2",
+            params![wf.id, wealthfolio_id],
+        )?;
+        conn.execute(
+            "UPDATE accounts SET connection_id = NULL WHERE id = ?1
+               AND NOT EXISTS (SELECT 1 FROM account_sources WHERE account_id = ?1)",
+            params![previous],
+        )?;
+    }
     if let Some(account_id) = account_id {
         forget_history(conn, "id = ?1", params![account_id])?;
         conn.execute(
-            "UPDATE accounts SET connection_id = ?2, connection_ref = ?3 WHERE id = ?1",
-            params![account_id, wf.id, wealthfolio_id],
+            "INSERT INTO account_sources (connection_id, remote_id, account_id, name) VALUES (?1, ?2, ?3, ?4)",
+            params![wf.id, wealthfolio_id, account_id, name],
+        )?;
+        conn.execute(
+            "UPDATE accounts SET connection_id = ?2 WHERE id = ?1",
+            params![account_id, wf.id],
         )?;
     }
     Ok(())
@@ -244,11 +283,20 @@ pub async fn save_wealthfolio(
 #[tauri::command]
 pub async fn wealthfolio_accounts(app: AppHandle) -> AppResult<Vec<WealthfolioAccount>> {
     blocking(move || {
-        let (url, key) = credentials(&app.state::<AppState>())?;
+        let state = app.state::<AppState>();
+        let (url, key) = credentials(&state)?;
         let mut client = Client::connect(&url, &key)?;
         let accounts = client.tool("get_accounts", json!({ "displayMode": "compact" }));
         client.close();
-        Ok(accounts_of(&accounts?))
+        let accounts = accounts_of(&accounts?);
+        let conn = state.conn()?;
+        for a in &accounts {
+            conn.execute(
+                "UPDATE account_sources SET name = ?2 WHERE remote_id = ?1 AND name IS NOT ?2",
+                params![a.id, a.name],
+            )?;
+        }
+        Ok(accounts)
     })
     .await
 }
@@ -257,6 +305,7 @@ pub async fn wealthfolio_accounts(app: AppHandle) -> AppResult<Vec<WealthfolioAc
 pub fn link_wealthfolio(
     app: AppHandle,
     wealthfolio_id: String,
+    name: Option<String>,
     account_id: Option<String>,
 ) -> AppResult<WealthfolioInfo> {
     let state = app.state::<AppState>();
@@ -264,6 +313,7 @@ pub fn link_wealthfolio(
     link(
         &conn,
         &wealthfolio_id,
+        name.as_deref(),
         account_id.as_deref().filter(|a| !a.is_empty()),
     )?;
     info(&conn)
@@ -289,7 +339,7 @@ pub struct SyncSummary {
 struct Target {
     account_id: String,
     account_name: String,
-    remote: String,
+    remotes: Vec<String>,
     depot: bool,
     currency: String,
     from: Option<String>,
@@ -298,11 +348,15 @@ struct Target {
 
 fn targets(conn: &Connection) -> AppResult<Vec<Target>> {
     let mut stmt = conn.prepare(
-        "SELECT a.id, a.name, a.kind, a.currency, a.connection_ref,
+        "SELECT a.id, a.name, a.kind, a.currency, group_concat(s.remote_id, char(31)),
                 (SELECT max(t.date) FROM transactions t WHERE t.account_id = a.id),
                 (SELECT max(h.date) FROM account_history h WHERE h.account_id = a.id)
-         FROM accounts a JOIN bank_connections c ON c.id = a.connection_id
-         WHERE c.kind = 'wealthfolio' AND a.connection_ref IS NOT NULL",
+         FROM accounts a
+         JOIN account_sources s ON s.account_id = a.id
+         JOIN bank_connections c ON c.id = s.connection_id
+         WHERE c.kind = 'wealthfolio'
+         GROUP BY a.id
+         ORDER BY a.name",
     )?;
     let rows = stmt
         .query_map([], |r| {
@@ -310,11 +364,17 @@ fn targets(conn: &Connection) -> AppResult<Vec<Target>> {
             let last: Option<String> = r.get(5)?;
             let depot = kind == "depot" || kind == "crypto";
             let history: Option<String> = r.get(6)?;
+            let mut remotes: Vec<String> = r
+                .get::<_, String>(4)?
+                .split('\u{1f}')
+                .map(str::to_string)
+                .collect();
+            remotes.sort();
             Ok(Target {
                 account_id: r.get(0)?,
                 account_name: r.get(1)?,
                 currency: r.get(3)?,
-                remote: r.get(4)?,
+                remotes,
                 depot,
                 from: last
                     .filter(|_| !depot)
@@ -409,6 +469,35 @@ fn load_securities(
 
 type History = Vec<(chrono::NaiveDate, i64, i64)>;
 
+fn combine(mut parts: Vec<History>) -> History {
+    if parts.len() == 1 {
+        return parts.pop().unwrap_or_default();
+    }
+    for part in &mut parts {
+        part.sort_by_key(|v| v.0);
+    }
+    let days: std::collections::BTreeSet<chrono::NaiveDate> =
+        parts.iter().flatten().map(|v| v.0).collect();
+    let mut cursor = vec![0; parts.len()];
+    let mut last = vec![(0, 0); parts.len()];
+    days.into_iter()
+        .map(|day| {
+            for (i, part) in parts.iter().enumerate() {
+                while let Some(&(d, value, contribution)) = part.get(cursor[i]) {
+                    if d > day {
+                        break;
+                    }
+                    last[i] = (value, contribution);
+                    cursor[i] += 1;
+                }
+            }
+            let value = last.iter().map(|v| v.0).sum();
+            let contribution = last.iter().map(|v| v.1).sum();
+            (day, value, contribution)
+        })
+        .collect()
+}
+
 enum Fetched {
     Depot(Vec<Order>, usize, History),
     Cash(Parsed),
@@ -439,14 +528,29 @@ pub(crate) fn run(state: &AppState, url: &str, key: &str) -> AppResult<SyncSumma
     let mut securities = HashMap::new();
     let mut fetched = Vec::new();
     let result = targets.iter().try_for_each(|t| {
-        let list = activities(&mut client, &t.remote, t.from.as_deref())?;
         fetched.push(if t.depot {
-            let (orders, skipped) = orders(&list);
-            load_securities(&mut client, &orders, &mut securities)?;
-            let history = valuation_history(&mut client, &t.remote, &t.history_from)?;
-            Fetched::Depot(orders, skipped, history)
+            let (mut all, mut skipped, mut histories) = (Vec::new(), 0, Vec::new());
+            for remote in &t.remotes {
+                let (found, left) = orders(&activities(&mut client, remote, None)?);
+                load_securities(&mut client, &found, &mut securities)?;
+                all.extend(found);
+                skipped += left;
+                histories.push(valuation_history(&mut client, remote, &t.history_from)?);
+            }
+            Fetched::Depot(all, skipped, combine(histories))
         } else {
-            Fetched::Cash(bookings(&list, &t.currency))
+            let mut parsed = Parsed::default();
+            for remote in &t.remotes {
+                let part = bookings(
+                    &activities(&mut client, remote, t.from.as_deref())?,
+                    &t.currency,
+                );
+                parsed.rows.extend(part.rows);
+                parsed.skipped += part.skipped;
+                parsed.other_currency += part.other_currency;
+                parsed.balance = part.balance.filter(|_| t.remotes.len() == 1);
+            }
+            Fetched::Cash(parsed)
         });
         Ok::<_, AppError>(())
     });
@@ -533,16 +637,16 @@ mod tests {
     fn an_account_has_one_source() {
         let conn = open_in_memory();
         setup(&conn);
-        assert!(link(&conn, "wf-cash", Some("bank")).is_err());
-        link(&conn, "wf-cash", Some("giro")).unwrap();
+        assert!(link(&conn, "wf-cash", None, Some("bank")).is_err());
+        link(&conn, "wf-cash", None, Some("giro")).unwrap();
         let state = info(&conn).unwrap();
-        assert_eq!(state.links.get("giro").map(String::as_str), Some("wf-cash"));
+        assert_eq!(state.links.get("wf-cash").map(String::as_str), Some("giro"));
         assert_eq!(state.blocked, vec!["bank".to_string()]);
         assert!(crate::bank::list_connections(&conn)
             .unwrap()
             .iter()
             .all(|c| c.kind == "fints"));
-        link(&conn, "wf-cash", None).unwrap();
+        link(&conn, "wf-cash", None, None).unwrap();
         assert!(info(&conn).unwrap().links.is_empty());
     }
 
@@ -550,16 +654,66 @@ mod tests {
     fn deleting_an_account_or_disconnecting_drops_its_link() {
         let conn = open_in_memory();
         setup(&conn);
-        link(&conn, "wf-cash", Some("giro")).unwrap();
+        link(&conn, "wf-cash", None, Some("giro")).unwrap();
         conn.execute("DELETE FROM accounts WHERE id = 'giro'", [])
             .unwrap();
         assert!(info(&conn).unwrap().links.is_empty());
         crate::transactions::tests::account(&conn, "giro");
-        link(&conn, "wf-cash", Some("giro")).unwrap();
+        link(&conn, "wf-cash", None, Some("giro")).unwrap();
         disconnect(&conn).unwrap();
         let after = info(&conn).unwrap();
         assert!(after.links.is_empty());
         assert_eq!(after.url, "");
+    }
+
+    #[test]
+    fn several_wealthfolio_accounts_go_into_one_account() {
+        let conn = open_in_memory();
+        setup(&conn);
+        crate::transactions::tests::account(&conn, "zins");
+        link(&conn, "wf-brokerage", Some("Brokerage"), Some("giro")).unwrap();
+        link(&conn, "wf-zins", Some("Zinsprodukte"), Some("zins")).unwrap();
+        link(&conn, "wf-zins", Some("Zinsprodukte"), Some("giro")).unwrap();
+        let state = info(&conn).unwrap();
+        assert_eq!(state.links.len(), 2);
+        assert!(state.links.values().all(|a| a == "giro"));
+        assert_eq!(
+            state.names.get("wf-zins").map(String::as_str),
+            Some("Zinsprodukte")
+        );
+        let freed: Option<String> = conn
+            .query_row(
+                "SELECT connection_id FROM accounts WHERE id = 'zins'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(freed, None);
+        let found = targets(&conn).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].remotes, vec!["wf-brokerage", "wf-zins"]);
+        link(&conn, "wf-brokerage", None, None).unwrap();
+        assert_eq!(targets(&conn).unwrap()[0].remotes, vec!["wf-zins"]);
+    }
+
+    #[test]
+    fn combined_history_carries_each_account_forward() {
+        let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let brokerage = vec![
+            (day("2026-01-01"), 1000, 900),
+            (day("2026-01-02"), 1100, 900),
+            (day("2026-01-03"), 1200, 900),
+        ];
+        let bonds = vec![(day("2026-01-02"), 500, 500)];
+        assert_eq!(
+            combine(vec![brokerage.clone(), bonds]),
+            vec![
+                (day("2026-01-01"), 1000, 900),
+                (day("2026-01-02"), 1600, 1400),
+                (day("2026-01-03"), 1700, 1400),
+            ]
+        );
+        assert_eq!(combine(vec![brokerage.clone()]), brokerage);
     }
 
     #[test]
@@ -594,7 +748,7 @@ mod tests {
         };
         conn.execute("UPDATE accounts SET kind = 'depot' WHERE id = 'giro'", [])
             .unwrap();
-        link(&conn, "wf-depot", Some("giro")).unwrap();
+        link(&conn, "wf-depot", None, Some("giro")).unwrap();
         assert!(info(&conn).unwrap().history_missing);
         store_history(&conn, "giro", &vec![(day("2026-01-01"), 100, 100)]).unwrap();
         assert!(info(&conn).unwrap().history_missing);
@@ -616,9 +770,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!((count(&conn), value), (2, 102));
-        link(&conn, "wf-depot", None).unwrap();
+        link(&conn, "wf-depot", None, None).unwrap();
         assert_eq!(count(&conn), 0);
-        link(&conn, "wf-depot", Some("giro")).unwrap();
+        link(&conn, "wf-depot", None, Some("giro")).unwrap();
         store_history(&conn, "giro", &vec![(day("2026-01-01"), 100, 100)]).unwrap();
         disconnect(&conn).unwrap();
         assert_eq!(count(&conn), 0);
