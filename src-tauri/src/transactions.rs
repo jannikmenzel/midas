@@ -309,7 +309,7 @@ fn named(conn: &Connection, name: &str, except: &str) -> AppResult<usize> {
     Ok(conn.query_row(
         "SELECT count(*) FROM transactions WHERE name = ?1 AND id <> ?2",
         params![name, except],
-        |r| r.get(0),
+        |r| r.get::<_, i64>(0).map(|n| n as usize),
     )?)
 }
 

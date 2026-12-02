@@ -435,7 +435,7 @@ pub mod tests {
         conn.query_row(
             "SELECT COUNT(*) FROM transactions WHERE contract_id = ?1",
             params![id],
-            |r| r.get(0),
+            |r| r.get::<_, i64>(0).map(|n| n as usize),
         )
         .unwrap()
     }

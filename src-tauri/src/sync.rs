@@ -235,7 +235,7 @@ pub fn fingerprint(conn: &Connection) -> AppResult<String> {
         let columns: usize = conn.query_row(
             "SELECT COUNT(*) FROM pragma_table_info(?1)",
             [&table],
-            |r| r.get(0),
+            |r| r.get::<_, i64>(0).map(|n| n as usize),
         )?;
         let order = (1..=columns)
             .map(|i| i.to_string())

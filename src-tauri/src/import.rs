@@ -320,7 +320,7 @@ pub fn ingest(
     }
     tx.execute(
         "UPDATE imports SET imported = ?2, duplicates = ?3 WHERE id = ?1",
-        params![import_id, inserted.len(), duplicates],
+        params![import_id, inserted.len() as i64, duplicates as i64],
     )?;
     crate::rules::apply_to(&tx, &inserted)?;
     let transfers = crate::transfers::link_new(&tx, &inserted)?;

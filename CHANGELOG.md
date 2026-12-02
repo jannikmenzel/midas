@@ -17,6 +17,10 @@ All notable changes to this project are documented in this file. The format is b
 - The benchmark no longer shows a line marker next to its return
 - Bookings from another source are recognised by IBAN in the text, by the known name inside the purpose and, for broker orders, by an existing savings booking of the same amount
 
+### Security
+
+- The bundled SQLite is updated to 3.54.1, which fixes CVE-2026-119375
+
 ## [0.7.0] - 2026-12-02
 
 ### Added

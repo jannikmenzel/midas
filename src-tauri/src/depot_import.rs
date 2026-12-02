@@ -630,7 +630,7 @@ pub fn ingest(
     }
     tx.execute(
         "UPDATE imports SET imported = ?2, duplicates = ?3 WHERE id = ?1",
-        params![import_id, imported, duplicates],
+        params![import_id, imported as i64, duplicates as i64],
     )?;
     tx.commit()?;
     Ok(ImportResult {
@@ -944,7 +944,7 @@ pub fn mirror(
         tx.execute(
             "INSERT INTO imports (id, account_id, source, file_name, imported, duplicates, created_at)
              VALUES (?1, ?2, ?3, NULL, ?4, 0, ?5)",
-            params![new_id(), account_id, source, changed, now],
+            params![new_id(), account_id, source, changed as i64, now],
         )?;
     }
     tx.commit()?;
