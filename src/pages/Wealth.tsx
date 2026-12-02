@@ -12,6 +12,7 @@ import { BENCHMARK_COLOR, NetWorthChart, ReturnChart, type Series } from "../com
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { SecuritySheet, TradeSheet, type SecurityTarget, type TradeTarget } from "../components/DepotSheets";
 import { ImportDialog } from "../components/ImportDialog";
+import { EmergencyFund } from "../components/EmergencyFund";
 import { Amount, AnimatedMoney, Button, Card, cx, Empty, PageHeader, PickSelect, Segmented, Skeleton, Tabs, useToast } from "../components/ui";
 
 const RANGES: { value: Range; label: string }[] = [
@@ -486,6 +487,8 @@ export default function Wealth() {
           </>
         )}
       </Card>
+
+      <EmergencyFund />
 
       <Tabs
         items={[

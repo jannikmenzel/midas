@@ -703,6 +703,21 @@ export interface NetWorth {
   accounts: AccountValue[];
 }
 
+export interface Reserve {
+  liquid_cents: number;
+  accounts: { id: string; name: string; kind: AccountKind; value_cents: number }[];
+  months_of_data: number;
+  monthly_expense_cents: number;
+  monthly_income_cents: number;
+  fixed_cents: number;
+  income_swing: number;
+  swing_months: number;
+  fixed_months: number;
+  target_months: number | null;
+  target_cents: number | null;
+  covered_months: number | null;
+}
+
 export interface Point {
   date: string;
   total_cents: number;
@@ -845,6 +860,7 @@ export const api = {
   mcpInstallClaudeDesktop: () => invoke<void>("mcp_install_claude_desktop"),
 
   netWorth: () => invoke<NetWorth>("net_worth"),
+  emergencyFund: () => invoke<Reserve>("emergency_fund"),
   netWorthHistory: (range: Range) => invoke<Point[]>("net_worth_history", { range }),
   brokeragePerformance: (range: Range) => invoke<Performance>("brokerage_performance", { range }),
   setBenchmark: (key: string | null) => invoke<void>("set_benchmark", { key }),

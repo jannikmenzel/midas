@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file. The format is b
 
 - Six more colors for accounts and categories, sorted like a rainbow
 - Brokerage view on the Wealth page: the time-weighted return of all depots without deposits and withdrawals, next to MSCI World, MSCI ACWI, MSCI ACWI IMI, S&P 500 or inflation. Depots linked to Wealthfolio use its daily values, also in the net worth and depot charts
+- Emergency fund card on the Wealth page. It compares the money on checking, savings and cash accounts with a target from your own data: 3 months of average spending over the last 12 full months, plus up to 2 months when income swings and up to 1 month for a high share of fixed costs. Depot cash does not count
 
 ### Changed
 

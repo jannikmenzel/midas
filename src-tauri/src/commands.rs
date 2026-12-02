@@ -14,6 +14,7 @@ use crate::i18n::tr;
 use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportLogPage, ImportResult};
 use crate::networth::{NetWorth, Performance, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
+use crate::reserve::Reserve;
 use crate::review::{ReviewCard, ReviewDecision};
 use crate::rules::{Rule, RuleInput};
 use crate::settings::{McpAccess, Settings};
@@ -242,6 +243,7 @@ commands! {
     read networth::net_worth() -> NetWorth, "Current net worth with assets, liabilities, securities and the value of every account.";
     read networth::net_worth_history(range: String) -> Vec<Point>, "Net worth over time. range is 1m, 3m, 6m, ytd, 1y, 5y or max.";
     read networth::brokerage_performance(range: String) -> Performance, "Market return of the depot and crypto accounts with deposits and withdrawals taken out (time-weighted), next to the chosen benchmark. Percent values are plain numbers, 5.2 means 5.2 %. range is 1m, 3m, 6m, ytd, 1y, 5y or max.";
+    read reserve::emergency_fund() -> Reserve, "The emergency fund: money on checking, savings and cash accounts (no depot cash) against a target based on the last 12 full months. The target covers 3 months of average expenses plus up to 2 months for swinging income and up to 1 month for the share of fixed costs. Months are plain numbers, 4.5 means four and a half months. target_cents is null with fewer than 3 months of data.";
     write benchmarks::set_benchmark(key: Option<String>) -> (), "Sets the index the brokerage return is compared with: msci_world, msci_acwi, msci_acwi_imi, sp500 or inflation. null clears it.";
 }
 

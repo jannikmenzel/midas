@@ -28,6 +28,7 @@ export const queries = {
   syncableBanks: () => ({ key: "syncable_banks", fn: syncableBanks }),
   wealthfolio: () => ({ key: "wealthfolio_info", fn: () => api.wealthfolioInfo() }),
   netWorth: () => ({ key: "net_worth", fn: () => api.netWorth() }),
+  reserve: () => ({ key: "emergency_fund", fn: () => api.emergencyFund() }),
   history: (range: Range) => ({ key: `net_worth_history:${range}`, fn: () => api.netWorthHistory(range) }),
   performance: (range: Range) => ({ key: `brokerage_performance:${range}`, fn: () => api.brokeragePerformance(range) }),
   portfolio: () => ({ key: "portfolio", fn: () => api.portfolio() }),
@@ -71,6 +72,7 @@ export const laterQueries = () => [
   queries.securities(),
   queries.trades(),
   queries.history("1y"),
+  queries.reserve(),
   queries.rules(),
   queries.imports(),
 ];
