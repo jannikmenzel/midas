@@ -128,9 +128,12 @@ body,
 
 .overflow-y-auto,
 .overflow-y-scroll,
-.overflow-auto,
-.overflow-x-auto {
+.overflow-auto {
   overscroll-behavior: contain;
+}
+
+.overflow-x-auto {
+  overscroll-behavior-x: contain;
 }
 
 body {
@@ -319,6 +322,14 @@ input[type="number"]::-webkit-inner-spin-button {
 }
 .anim-toast {
   animation: fade-in 200ms ease-out;
+}
+
+@media (width < 64rem) and (hover: hover) {
+  .notice {
+    min-height: 2rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: var(--radius-md);
+  }
 }
 
 .moment {

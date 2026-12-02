@@ -14,7 +14,7 @@ import { errorMessage } from "../lib/api";
 import { money } from "../lib/format";
 import { t } from "../lib/i18n";
 import { isRevealed, whenRevealed } from "../lib/splash";
-import { isTouch, keys, useCompact } from "../lib/platform";
+import { COMPACT_QUERY, IS_MAC, isTouch, keys, useCompact } from "../lib/platform";
 import { usePrivacy } from "../lib/privacy";
 
 import { BottomSheet, useBackClose, useEscape, useFrozen, usePresence } from "./overlay";
@@ -448,7 +448,7 @@ export function Sheet({
       <aside
         role="dialog"
         aria-modal="true"
-        className={cx("floating anim-sheet relative flex h-full w-full flex-col border-l border-line bg-panel", extraWide ? "max-w-[980px]" : wide ? "max-w-[820px]" : "max-w-[480px]")}
+        className={cx("floating anim-sheet relative flex h-full w-full flex-col border-l border-line bg-panel", extraWide ? "max-w-[980px]" : wide ? "max-w-[820px]" : "max-w-[528px]")}
       >
         <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
           <h2 className="truncate text-title font-semibold">{content.title}</h2>
@@ -521,11 +521,14 @@ const ToastContext = createContext<{ success: (t: string) => void; warn: (t: str
   error: () => {},
 });
 
+export const NOTICE = "notice floating anim-toast flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-3 text-body touch:gap-3 touch:rounded-xl";
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const push = useCallback((kind: ToastItem["kind"], text: string) => {
     const id = Date.now() + Math.random();
-    setItems((xs) => [...xs, { id, kind, text }]);
+    const single = Boolean(window.matchMedia?.(COMPACT_QUERY)?.matches);
+    setItems((xs) => (single ? [{ id, kind, text }] : [...xs, { id, kind, text }]));
     setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), kind === "success" ? 3500 : 7000);
   }, []);
   useEffect(() => {
@@ -538,15 +541,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div
-        className="pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[60] flex flex-col gap-2 md:inset-x-auto md:top-auto md:right-4 md:bottom-4 md:w-[340px]"
+        className={cx(
+          "pointer-events-none fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[60] flex flex-col gap-2 md:inset-x-auto md:top-auto md:right-4 md:bottom-4 md:w-[340px]",
+          IS_MAC && "max-md:left-24",
+        )}
         aria-live="polite"
       >
         {items.map((t) => (
-          <div
-            key={t.id}
-            onClick={() => setItems((xs) => xs.filter((x) => x.id !== t.id))}
-            className="floating anim-toast pointer-events-auto flex items-center gap-2 rounded-lg border border-line bg-panel px-4 py-3 text-body touch:gap-3 touch:rounded-xl"
-          >
+          <div key={t.id} onClick={() => setItems((xs) => xs.filter((x) => x.id !== t.id))} className={cx(NOTICE, "pointer-events-auto")}>
             {t.kind === "success" ? <CheckCircle2 className="size-4 shrink-0 text-pos" /> : <AlertCircle className={cx("size-4 shrink-0", t.kind === "warn" ? "text-warn" : "text-neg")} />}
             <span data-selectable className="min-w-0 wrap-anywhere">{t.text}</span>
           </div>

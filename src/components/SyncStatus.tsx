@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Loader2 } from "lucide-react";
-import { isDesktop } from "../lib/platform";
-import { cx } from "./ui";
+import { IS_MAC, isDesktop, useCompact } from "../lib/platform";
+import { cx, NOTICE } from "./ui";
 
 type Entry = { key: string; text: string; title: string };
 
@@ -53,13 +53,27 @@ function useNavItemBounds() {
 export function SyncStatusDock() {
   const list = useEntries();
   const bounds = useNavItemBounds();
+  const compact = useCompact();
   if (!list.length) return null;
+  if (compact)
+    return (
+      <div className={cx("fixed inset-x-3 top-[calc(env(safe-area-inset-top)+0.5rem)] z-[55] flex flex-col gap-2", IS_MAC && "left-24")}>
+        {list.map((entry) => (
+          <div key={entry.key} role="status" className={NOTICE}>
+            <Loader2 className="size-4 shrink-0 animate-spin text-muted" />
+            <span className="min-w-0 truncate" title={entry.title}>
+              {entry.text}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
   return (
     <div
       style={bounds ? ({ "--sync-nav-item-left": `${bounds.left}px`, "--sync-nav-item-width": `${bounds.width}px` } as CSSProperties) : undefined}
       className={cx(
-        "fixed top-[calc(env(safe-area-inset-top)+0.5rem)] left-1/2 z-[55] flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col gap-2 md:top-auto md:bottom-16 md:translate-x-0",
-        bounds ? "md:left-[var(--sync-nav-item-left)] md:w-[var(--sync-nav-item-width)]" : "md:left-2",
+        "fixed bottom-16 z-[55] flex flex-col gap-2",
+        bounds ? "left-[var(--sync-nav-item-left)] w-[var(--sync-nav-item-width)]" : "left-2",
       )}
     >
       {list.map((entry) => (

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- On phones, the page scrolls again when the swipe starts on tab or period bars
+
 ## [0.6.0] - 2026-12-01
 
 ### Added
