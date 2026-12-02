@@ -166,11 +166,11 @@ export function ReviewDeck({ open, onClose, categories }: { open: boolean; onClo
               <span className="max-md:sr-only">{t("Back")}</span>
             </Button>
             <div className="flex min-w-0 flex-1 gap-2">
-              <Button className="grow basis-1/2" icon={<Clock className="size-3.5" />} onClick={() => next(false)}>
-                {t("Later")}
+              <Button className="min-w-0 grow basis-0" icon={<Clock className="size-3.5" />} onClick={() => next(false)}>
+                <span className="truncate">{t("Later")}</span>
               </Button>
-              <Button className="grow basis-1/2" variant="primary" icon={<Check className="size-3.5" />} loading={busy} disabled={!category} onClick={accept}>
-                {t("Apply")}
+              <Button className="min-w-0 grow basis-0" variant="primary" icon={<Check className="size-3.5" />} loading={busy} disabled={!category} onClick={accept}>
+                <span className="truncate">{t("Apply")}</span>
               </Button>
             </div>
           </>
@@ -208,7 +208,7 @@ export function ReviewDeck({ open, onClose, categories }: { open: boolean; onClo
             <ul className="divide-y divide-line rounded-lg border border-line text-body">
               {card.samples.map((s, i) => (
                 <li key={i} className="flex items-start gap-3 px-3 py-2 touch:gap-4 touch:py-3">
-                  <span className="tabular w-20 shrink-0 text-muted touch:w-24">{date(s.date)}</span>
+                  <span className="tabular shrink-0 whitespace-nowrap text-muted">{date(s.date)}</span>
                   <span className="min-w-0 flex-1 truncate" title={[s.counterparty, s.purpose].filter(Boolean).join(" · ")}>
                     {s.counterparty && <span className="font-bold">{s.counterparty}</span>}
                     {s.counterparty && s.purpose && " · "}
