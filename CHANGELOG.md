@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-02
+
 ### Added
 
 - Several Wealthfolio accounts can go into one Midas account. Their orders are merged and their daily values added up
