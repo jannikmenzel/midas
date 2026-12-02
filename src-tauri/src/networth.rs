@@ -1,10 +1,11 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{Datelike, Duration, Months, NaiveDate};
 use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::assets::{load_trades, value_cents, Position, TradeRow};
+use crate::benchmarks;
 use crate::error::AppResult;
 use crate::util::{iso, parse_date, today};
 
@@ -43,10 +44,11 @@ struct AccountRow {
 
 struct Data {
     accounts: Vec<AccountRow>,
-    ledger: Vec<(NaiveDate, String, i64)>,
+    ledger: Vec<(NaiveDate, String, i64, bool)>,
     valuations: HashMap<String, Vec<(NaiveDate, i64)>>,
     trades: Vec<(NaiveDate, TradeRow)>,
     prices: HashMap<String, Vec<(NaiveDate, i64)>>,
+    history: History,
 }
 
 impl Data {
@@ -56,17 +58,21 @@ impl Data {
             .query_map([], |r| Ok(AccountRow { id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, color: r.get(3)?, opening: r.get(4)?, in_net_worth: r.get(5)? }))?
             .collect::<Result<Vec<_>, _>>()?;
         let ledger = conn
-            .prepare("SELECT date, account_id, amount_cents FROM transactions ORDER BY date")?
+            .prepare(
+                "SELECT t.date, t.account_id, t.amount_cents, coalesce(c.kind = 'income', 0)
+                 FROM transactions t LEFT JOIN categories c ON c.id = t.category_id ORDER BY t.date",
+            )?
             .query_map([], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, i64>(2)?,
+                    r.get::<_, bool>(3)?,
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
-            .filter_map(|(d, a, v)| Some((parse_date(&d)?, a, v)))
+            .filter_map(|(d, a, v, income)| Some((parse_date(&d)?, a, v, income)))
             .collect();
         let mut valuations: HashMap<String, Vec<(NaiveDate, i64)>> = HashMap::new();
         let rows = conn
@@ -105,6 +111,7 @@ impl Data {
             }
         }
         Ok(Self {
+            history: load_history(conn)?,
             accounts,
             ledger,
             valuations,
@@ -126,7 +133,7 @@ impl Data {
 
     fn at(&self, day: NaiveDate) -> Snapshot {
         let mut ledger: HashMap<&str, i64> = HashMap::new();
-        for (d, account, amount) in &self.ledger {
+        for (d, account, amount, _) in &self.ledger {
             if *d > day {
                 break;
             }
@@ -156,11 +163,14 @@ impl Data {
                 let cash = a.opening + ledger.get(a.id.as_str()).copied().unwrap_or(0);
                 let (cash, sec, inv) = match basis(&a.kind) {
                     Basis::Ledger => (cash, 0, 0),
-                    Basis::Depot => (
-                        cash,
-                        securities.get(a.id.as_str()).copied().unwrap_or(0),
-                        invested.get(a.id.as_str()).copied().unwrap_or(0),
-                    ),
+                    Basis::Depot => match self.synced_value(&a.id, day) {
+                        Some((value, contribution)) => (0, value, contribution),
+                        None => (
+                            cash,
+                            securities.get(a.id.as_str()).copied().unwrap_or(0),
+                            invested.get(a.id.as_str()).copied().unwrap_or(0),
+                        ),
+                    },
                     Basis::Valuation => {
                         let v = latest(self.valuations.get(&a.id), day).unwrap_or(0);
                         (if a.kind == "loan" { -v.abs() } else { v }, 0, 0)
@@ -180,6 +190,66 @@ impl Data {
             })
             .collect();
         Snapshot { accounts }
+    }
+
+    fn synced_value(&self, account: &str, day: NaiveDate) -> Option<(i64, i64)> {
+        let series = self.history.get(account)?;
+        if series.last()?.0 < day {
+            return None;
+        }
+        let i = series.partition_point(|(d, _, _)| *d <= day);
+        (i > 0).then(|| (series[i - 1].1, series[i - 1].2))
+    }
+
+    fn brokerage(&self) -> Vec<&str> {
+        self.accounts
+            .iter()
+            .filter(|a| a.in_net_worth && basis(&a.kind) == Basis::Depot)
+            .map(|a| a.id.as_str())
+            .collect()
+    }
+
+    fn values_of(&self, day: NaiveDate, ids: &HashSet<&str>) -> i64 {
+        self.at(day)
+            .accounts
+            .iter()
+            .filter(|a| ids.contains(a.id.as_str()))
+            .map(|a| a.value_cents)
+            .sum()
+    }
+
+    fn flows_of(&self, ids: &HashSet<&str>) -> BTreeMap<NaiveDate, (i64, i64)> {
+        let mut out: BTreeMap<NaiveDate, (i64, i64)> = BTreeMap::new();
+        let mut add = |day: NaiveDate, inflow: i64, outflow: i64| {
+            let e = out.entry(day).or_default();
+            e.0 += inflow;
+            e.1 += outflow;
+        };
+        for (d, account, amount, income) in &self.ledger {
+            if !income && ids.contains(account.as_str()) {
+                add(*d, (*amount).max(0), (-*amount).max(0));
+            }
+        }
+        for (d, t) in &self.trades {
+            if !ids.contains(t.account_id.as_str()) {
+                continue;
+            }
+            match t.kind.as_str() {
+                "buy" => add(
+                    *d,
+                    value_cents(t.quantity, t.price_micros) + t.fees_cents,
+                    0,
+                ),
+                "sell" => add(
+                    *d,
+                    0,
+                    value_cents(t.quantity, t.price_micros) - t.fees_cents - t.taxes_cents,
+                ),
+                "dividend" => add(*d, 0, t.amount_cents - t.taxes_cents - t.fees_cents),
+                _ => {}
+            }
+        }
+        out
     }
 }
 
@@ -346,6 +416,185 @@ pub fn net_worth_history(conn: &Connection, range: String) -> AppResult<Vec<Poin
     history_at(conn, &range, today())
 }
 
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ReturnPoint {
+    pub date: String,
+    pub value_cents: i64,
+    pub return_pct: f64,
+    pub benchmark_pct: Option<f64>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Benchmark {
+    pub key: String,
+    pub name: String,
+    pub return_pct: Option<f64>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Performance {
+    pub value_cents: i64,
+    pub gain_cents: i64,
+    pub flows_cents: i64,
+    pub return_pct: f64,
+    pub benchmark: Option<Benchmark>,
+    pub points: Vec<ReturnPoint>,
+}
+
+type History = HashMap<String, Vec<(NaiveDate, i64, i64)>>;
+
+fn load_history(conn: &Connection) -> AppResult<History> {
+    let mut out: History = HashMap::new();
+    let rows = conn
+        .prepare("SELECT account_id, date, value_cents, contribution_cents FROM account_history ORDER BY date")?
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (account, date, value, contribution) in rows {
+        if let Some(d) = parse_date(&date) {
+            out.entry(account)
+                .or_default()
+                .push((d, value, contribution));
+        }
+    }
+    Ok(out)
+}
+
+fn history_value(series: &[(NaiveDate, i64, i64)], day: NaiveDate) -> i64 {
+    let i = series.partition_point(|(d, _, _)| *d <= day);
+    if i > 0 {
+        series[i - 1].1
+    } else {
+        0
+    }
+}
+
+pub fn performance_at(conn: &Connection, range: &str, now: NaiveDate) -> AppResult<Performance> {
+    let data = Data::load(conn)?;
+    let mut history = data.history.clone();
+    let ids = data.brokerage();
+    history.retain(|id, _| ids.contains(&id.as_str()));
+    let replay: HashSet<&str> = ids
+        .iter()
+        .copied()
+        .filter(|id| !history.contains_key(*id))
+        .collect();
+
+    let mut flows = data.flows_of(&replay);
+    for series in history.values() {
+        let mut before = 0;
+        for (d, _, contribution) in series {
+            let delta = contribution - before;
+            before = *contribution;
+            let e = flows.entry(*d).or_default();
+            e.0 += delta.max(0);
+            e.1 += (-delta).max(0);
+        }
+    }
+    let first_history = history
+        .values()
+        .filter_map(|s| s.first().map(|x| x.0))
+        .min();
+    let first_flow = flows
+        .iter()
+        .find(|(_, (i, o))| *i != 0 || *o != 0)
+        .map(|(d, _)| *d);
+    let first = [first_history, first_flow].into_iter().flatten().min();
+    let value = |day: NaiveDate| {
+        let replayed = if replay.is_empty() {
+            0
+        } else {
+            data.values_of(day, &replay)
+        };
+        replayed + history.values().map(|s| history_value(s, day)).sum::<i64>()
+    };
+
+    let benchmark = benchmarks::selected(conn)?;
+    let series = match benchmark {
+        Some(def) => benchmarks::values(conn, def.key)?,
+        None => Vec::new(),
+    };
+    let Some(first) = first.filter(|d| *d <= now) else {
+        return Ok(Performance {
+            value_cents: value(now),
+            gain_cents: 0,
+            flows_cents: 0,
+            return_pct: 0.0,
+            benchmark: benchmark.map(|def| Benchmark {
+                key: def.key.into(),
+                name: def.name.into(),
+                return_pct: None,
+            }),
+            points: Vec::new(),
+        });
+    };
+    let start = range_start(range, now, Some(first));
+    let samples: HashSet<NaiveDate> = sample_dates(start, now).into_iter().collect();
+
+    let base = latest(Some(&series), start)
+        .map(|p| (start, p))
+        .or(series.first().copied())
+        .filter(|(_, p)| *p > 0);
+    let bench = |day: NaiveDate| {
+        let (from, p0) = base?;
+        let p = latest(Some(&series), day).filter(|_| day >= from)?;
+        Some((p as f64 / p0 as f64 - 1.0) * 100.0)
+    };
+
+    let first_value = value(start);
+    let mut prev = first_value;
+    let mut growth = 1.0_f64;
+    let mut net = 0;
+    let mut points = vec![ReturnPoint {
+        date: iso(start),
+        value_cents: prev,
+        return_pct: 0.0,
+        benchmark_pct: bench(start),
+    }];
+    let mut day = start;
+    while day < now {
+        day += Duration::days(1);
+        let current = value(day);
+        let (inflow, outflow) = flows.get(&day).copied().unwrap_or_default();
+        let invested = prev + inflow;
+        if invested > 0 {
+            growth *= (current + outflow) as f64 / invested as f64;
+        }
+        net += inflow - outflow;
+        prev = current;
+        if samples.contains(&day) {
+            points.push(ReturnPoint {
+                date: iso(day),
+                value_cents: current,
+                return_pct: (growth - 1.0) * 100.0,
+                benchmark_pct: bench(day),
+            });
+        }
+    }
+    Ok(Performance {
+        value_cents: prev,
+        gain_cents: prev - first_value - net,
+        flows_cents: net,
+        return_pct: (growth - 1.0) * 100.0,
+        benchmark: benchmark.map(|def| Benchmark {
+            key: def.key.into(),
+            name: def.name.into(),
+            return_pct: points.last().and_then(|p| p.benchmark_pct),
+        }),
+        points,
+    })
+}
+
+pub fn brokerage_performance(conn: &Connection, range: String) -> AppResult<Performance> {
+    performance_at(conn, &range, today())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +667,96 @@ mod tests {
         let at = |day: &str| points.iter().find(|p| p.date == day).unwrap();
         assert_eq!(at("2026-01-20").total_cents, 100_000 - 800_000);
         assert_eq!(at("2026-02-15").securities_cents, 100_000);
+        assert_eq!(at("2026-04-01").securities_cents, 120_000);
+    }
+
+    #[test]
+    fn brokerage_return_leaves_out_deposits() {
+        let conn = open_in_memory();
+        let s = depot(&conn);
+        save_trade(&conn, trade(&s, "2026-02-10", "buy", 10.0, 100.0)).unwrap();
+        save_price(&conn, s.clone(), "2026-02-28".into(), 110_000_000).unwrap();
+        save_trade(&conn, trade(&s, "2026-03-01", "buy", 10.0, 110.0)).unwrap();
+        save_price(&conn, s.clone(), "2026-03-01".into(), 110_000_000).unwrap();
+        save_price(&conn, s.clone(), "2026-04-01".into(), 121_000_000).unwrap();
+        conn.execute_batch(
+            "INSERT INTO benchmark_values (benchmark, date, value_micros) VALUES
+               ('msci_world', '2026-02-01', 50000000), ('msci_world', '2026-04-01', 55000000);",
+        )
+        .unwrap();
+        crate::benchmarks::set_benchmark(&conn, Some("msci_world".into())).unwrap();
+
+        let p = performance_at(&conn, "max", d("2026-04-01")).unwrap();
+        assert_eq!(p.points.first().unwrap().date, "2026-02-10");
+        assert!((p.return_pct - 21.0).abs() < 1e-9, "{}", p.return_pct);
+        assert_eq!(p.value_cents, 242_000);
+        assert_eq!(p.flows_cents, 110_000);
+        assert_eq!(p.gain_cents, 32_000);
+        let b = p.benchmark.unwrap();
+        assert_eq!(b.name, "MSCI World");
+        assert!((b.return_pct.unwrap() - 10.0).abs() < 1e-9);
+
+        crate::benchmarks::set_benchmark(&conn, None).unwrap();
+        assert!(performance_at(&conn, "max", d("2026-04-01"))
+            .unwrap()
+            .benchmark
+            .is_none());
+    }
+
+    #[test]
+    fn wealthfolio_history_replaces_the_replay_of_that_depot() {
+        let conn = open_in_memory();
+        let s = depot(&conn);
+        save_trade(&conn, trade(&s, "2026-02-01", "buy", 1.0, 999.0)).unwrap();
+        conn.execute_batch(
+            "INSERT INTO account_history (account_id, date, value_cents, contribution_cents) VALUES
+               ('depot', '2026-03-01', 100000, 100000),
+               ('depot', '2026-03-02', 110000, 100000),
+               ('depot', '2026-03-03', 220000, 210000),
+               ('depot', '2026-03-04', 231000, 210000),
+               ('depot', '2026-03-05', 121000, 100000);",
+        )
+        .unwrap();
+        let p = performance_at(&conn, "max", d("2026-03-05")).unwrap();
+        assert_eq!(p.points.first().unwrap().date, "2026-03-01");
+        assert!((p.return_pct - 15.5).abs() < 1e-9, "{}", p.return_pct);
+        assert_eq!(p.value_cents, 121_000);
+        assert_eq!(p.gain_cents, 21_000);
+    }
+
+    #[test]
+    fn brokerage_counts_interest_but_not_deposits_or_other_accounts() {
+        let conn = open_in_memory();
+        setup(&conn);
+        conn.execute("INSERT INTO accounts (id, name, kind, created_at) VALUES ('zins', 'Zinsdepot', 'depot', '')", []).unwrap();
+        save_transaction(&conn, input("zins", "2026-01-01", 100_000, "Einzahlung")).unwrap();
+        let mut interest = input("zins", "2026-02-01", 1_000, "Zinsen");
+        interest.category_id = Some("investment-income".into());
+        save_transaction(&conn, interest).unwrap();
+        save_transaction(&conn, input("zins", "2026-02-02", -50_000, "Auszahlung")).unwrap();
+        let p = performance_at(&conn, "max", d("2026-02-05")).unwrap();
+        assert!((p.return_pct - 1.0).abs() < 1e-9, "{}", p.return_pct);
+        assert_eq!(p.gain_cents, 1_000);
+        assert_eq!(p.value_cents, 51_000);
+    }
+
+    #[test]
+    fn wealthfolio_history_drives_the_depot_in_net_worth() {
+        let conn = open_in_memory();
+        setup(&conn);
+        conn.execute_batch(
+            "INSERT INTO account_history (account_id, date, value_cents, contribution_cents) VALUES
+               ('depot', '2026-02-10', 100000, 100000),
+               ('depot', '2026-03-01', 104000, 100000),
+               ('depot', '2026-03-31', 111000, 100000);",
+        )
+        .unwrap();
+        let points = history_at(&conn, "ytd", d("2026-04-01")).unwrap();
+        let at = |day: &str| points.iter().find(|p| p.date == day).unwrap();
+        assert_eq!(at("2026-03-01").securities_cents, 104_000);
+        assert_eq!(at("2026-03-15").securities_cents, 104_000);
+        assert_eq!(at("2026-03-31").securities_cents, 111_000);
+        assert_eq!(at("2026-03-31").invested_cents, 100_000);
         assert_eq!(at("2026-04-01").securities_cents, 120_000);
     }
 

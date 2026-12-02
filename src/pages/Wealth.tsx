@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ChevronDown, LineChart, Plus, RefreshCw, Upload } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, LineChart, Plus, RefreshCw, Upload } from "lucide-react";
 import { api, errorMessage, type Holding, type Point, type Range, type Security, type Trade } from "../lib/api";
 import { date, money, relativeTime } from "../lib/format";
 import { useQuery } from "../lib/hooks";
@@ -8,11 +8,11 @@ import { t } from "../lib/i18n";
 import { SECURITY_KINDS, TRADE_KINDS } from "../lib/labels";
 import { dataChanged, useApp, useDataChanged } from "../lib/nav";
 import { percent, price, quantity } from "../lib/units";
-import { NetWorthChart, type Series } from "../components/NetWorthChart";
+import { BENCHMARK_COLOR, NetWorthChart, ReturnChart, type Series } from "../components/NetWorthChart";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { SecuritySheet, TradeSheet, type SecurityTarget, type TradeTarget } from "../components/DepotSheets";
 import { ImportDialog } from "../components/ImportDialog";
-import { Amount, AnimatedMoney, Button, Card, cx, Empty, PageHeader, Segmented, Skeleton, Tabs, useToast } from "../components/ui";
+import { Amount, AnimatedMoney, Button, Card, cx, Empty, PageHeader, PickSelect, Segmented, Skeleton, Tabs, useToast } from "../components/ui";
 
 const RANGES: { value: Range; label: string }[] = [
   { value: "1m", label: t("1M") },
@@ -25,6 +25,16 @@ const RANGES: { value: Range; label: string }[] = [
 ];
 
 type Tab = "positions" | "orders";
+
+const SERIES: Series[] = ["total", "depot", "brokerage"];
+const SERIES_LABELS: Record<Series, string> = { total: t("Net worth"), depot: t("Depot"), brokerage: t("Brokerage") };
+const BENCHMARKS = [
+  { value: "msci_world", label: "MSCI World", description: t("ETF in euros, dividends reinvested") },
+  { value: "msci_acwi", label: "MSCI ACWI", description: t("ETF in euros, dividends reinvested") },
+  { value: "msci_acwi_imi", label: "MSCI ACWI IMI", description: t("ETF in euros, dividends reinvested") },
+  { value: "sp500", label: "S&P 500", description: t("ETF in euros, dividends reinvested") },
+  { value: "inflation", label: t("Inflation"), description: t("Consumer prices in Germany, Eurostat") },
+];
 
 export function visibleHistory(points: Point[], series: Series): Point[] {
   if (series !== "depot") return points;
@@ -234,6 +244,119 @@ function Positions({ onSecurity, onTrade, onImport }: { onSecurity: (s: Security
   );
 }
 
+function RangeBar({ range, onRange, extra }: { range: Range; onRange: (r: Range) => void; extra?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-center gap-3 overflow-x-auto border-t border-line px-2 py-2 @min-[40rem]:justify-between @min-[40rem]:px-3">
+      <div className="flex gap-1">
+        {RANGES.map((r) => (
+          <button
+            key={r.value}
+            type="button"
+            onClick={() => onRange(r.value)}
+            className={cx("rounded-md px-2.5 py-1 text-xs touch:px-3 touch:py-2", range === r.value ? "raised bg-panel font-medium text-fg" : "text-muted hover:text-fg")}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+      {extra && <div className="hidden shrink-0 @min-[40rem]:block">{extra}</div>}
+    </div>
+  );
+}
+
+function Brokerage({ range, onRange, switcher }: { range: Range; onRange: (r: Range) => void; switcher: ReactNode }) {
+  const toast = useToast();
+  const perf = useQuery(queries.performance(range));
+  useDataChanged(perf.reload);
+  const p = perf.data;
+  const selected = p?.benchmark?.key ?? "";
+  const label = BENCHMARKS.find((b) => b.value === selected)?.label;
+  useEffect(() => {
+    if (!selected) return;
+    api
+      .refreshBenchmark(false)
+      .then((updated) => {
+        if (updated) perf.reload();
+      })
+      .catch(() => {});
+  }, [selected]);
+  const bench = p?.benchmark?.return_pct ?? null;
+  const versus = p && bench !== null && (
+    <>
+      <span className="mr-1.5 inline-block h-0.5 w-3 rounded-full align-middle" style={{ background: BENCHMARK_COLOR }} aria-hidden />
+      {bench < p.return_pct && <ArrowDown className="mr-0.5 inline size-3.5 align-[-2px] text-neg" aria-label={t("Worse than your depot")} />}
+      {bench > p.return_pct && <ArrowUp className="mr-0.5 inline size-3.5 align-[-2px] text-pos" aria-label={t("Better than your depot")} />}
+      <span className="tabular">{percent(bench)}</span>
+    </>
+  );
+  const picker = (className: string) => (
+    <PickSelect
+      value={selected}
+      options={[{ value: "", label: t("No comparison") }, ...BENCHMARKS]}
+      onChange={choose}
+      placeholder={t("Compare with")}
+      aria-label={t("Compare with")}
+      className={className}
+    />
+  );
+  const choose = async (key: string) => {
+    try {
+      await api.setBenchmark(key || null);
+      if (key) await api.refreshBenchmark(true);
+    } catch (e) {
+      toast.warn(errorMessage(e));
+    }
+    perf.reload();
+  };
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3 px-4 pt-4 md:flex-wrap">
+        <div className="min-w-0">
+          <span className="text-xs text-muted">{t("Performance")}</span>
+          <div className="mt-0.5 h-8 leading-8 whitespace-nowrap">
+            <span className="tabular text-2xl font-semibold tracking-tight">
+              {p ? percent(p.return_pct) : <span className="inline-block h-6 w-[7ch] animate-pulse rounded bg-subtle align-middle" />}
+            </span>
+            {p && bench !== null && (
+              <span className="ml-4 hidden text-body @min-[40rem]:inline">
+                {versus}
+                <span className="ml-1.5 text-muted">{label}</span>
+              </span>
+            )}
+          </div>
+        </div>
+        {switcher}
+      </div>
+      <div className="mt-1.5 flex h-6 items-center justify-between gap-3 px-4 text-body">
+        <span className="shrink-0">{p && p.points.length > 1 && <Change cents={p.gain_cents} pct={null} />}</span>
+        <span className="flex min-w-0 items-center justify-end gap-2 @min-[40rem]:hidden">
+          {p && bench !== null && <span className="shrink-0 whitespace-nowrap">{versus}</span>}
+          {picker("h-6 w-40 min-w-0 text-xs")}
+        </span>
+      </div>
+      <div className="px-2 pt-4">
+        {perf.loading && !p ? (
+          <Skeleton height={220} />
+        ) : p && p.points.length > 0 ? (
+          <ReturnChart points={p.points} benchmark={label} />
+        ) : (
+          <div className="flex h-[220px] items-center justify-center text-body text-muted">{t("No orders yet")}</div>
+        )}
+      </div>
+      <RangeBar
+        range={range}
+        onRange={onRange}
+        extra={
+          <span className="flex items-center gap-2 text-xs text-muted">
+            {t("Compare with")}
+            {picker("h-6 w-44 text-xs")}
+          </span>
+        }
+      />
+    </>
+  );
+}
+
 function Orders({ onOpen }: { onOpen: (t: Trade) => void }) {
   const trades = useQuery(queries.trades());
   useDataChanged(trades.reload);
@@ -309,6 +432,23 @@ export default function Wealth() {
   const pct = first !== 0 ? (delta / Math.abs(first)) * 100 : null;
   const accountList = accounts.data ?? [];
   const hasDepot = accountList.some((a) => a.kind === "depot" || a.kind === "crypto");
+  const next = SERIES[(SERIES.indexOf(series) + 1) % SERIES.length];
+  const switcher = hasDepot && (
+    <>
+      <div className="max-md:hidden">
+        <Segmented items={SERIES.map((value) => ({ value, label: SERIES_LABELS[value] }))} value={series} onChange={setSeries} />
+      </div>
+      <button
+        type="button"
+        onClick={() => setSeries(next)}
+        aria-label={SERIES_LABELS[next]}
+        title={SERIES_LABELS[next]}
+        className="raised -mt-1 -mr-1 inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-panel text-fg/80 transition-transform duration-100 active:scale-95 md:hidden"
+      >
+        <ArrowLeftRight className="size-4" />
+      </button>
+    </>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -322,58 +462,29 @@ export default function Wealth() {
         }}
       />
 
-      <Card className="overflow-hidden">
-        <div className="flex items-start justify-between gap-3 px-4 pt-4 md:flex-wrap">
-          <div className="min-w-0">
-            <span className="text-xs text-muted">{series === "total" ? t("Net worth") : t("Depot value")}</span>
-            <div className="tabular mt-0.5 h-8 text-2xl leading-8 font-semibold tracking-tight">
-              {w ? (
-                <AnimatedMoney cents={series === "total" ? w.total_cents : w.securities_cents} />
-              ) : (
-                <span className="inline-block h-6 w-[7ch] animate-pulse rounded bg-subtle align-middle" />
-              )}
-            </div>
-            <div className="mt-1.5 h-5 text-body">{points.length > 1 && <Change cents={delta} pct={pct} />}</div>
-          </div>
-          {hasDepot && (
-            <>
-              <div className="max-md:hidden">
-                <Segmented
-                  items={[
-                    { value: "total", label: t("Net worth") },
-                    { value: "depot", label: t("Depot") },
-                  ]}
-                  value={series}
-                  onChange={setSeries}
-                />
+      <Card className="@container overflow-hidden">
+        {series === "brokerage" ? (
+          <Brokerage range={range} onRange={setRange} switcher={switcher} />
+        ) : (
+          <>
+            <div className="flex items-start justify-between gap-3 px-4 pt-4 md:flex-wrap">
+              <div className="min-w-0">
+                <span className="text-xs text-muted">{series === "total" ? t("Net worth") : t("Depot value")}</span>
+                <div className="tabular mt-0.5 h-8 text-2xl leading-8 font-semibold tracking-tight">
+                  {w ? (
+                    <AnimatedMoney cents={series === "total" ? w.total_cents : w.securities_cents} />
+                  ) : (
+                    <span className="inline-block h-6 w-[7ch] animate-pulse rounded bg-subtle align-middle" />
+                  )}
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setSeries(series === "total" ? "depot" : "total")}
-                aria-label={series === "total" ? t("Depot") : t("Net worth")}
-                title={series === "total" ? t("Depot") : t("Net worth")}
-                className="raised -mt-1 -mr-1 inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-line bg-panel text-fg/80 transition-transform duration-100 active:scale-95 md:hidden"
-              >
-                <ArrowLeftRight className="size-4" />
-              </button>
-            </>
-          )}
-        </div>
-        <div className="px-2 pt-4">{history.loading && !history.data ? <Skeleton height={220} /> : <NetWorthChart points={points} series={series} />}</div>
-        <div className="flex justify-center overflow-x-auto border-t border-line px-2 py-2">
-          <div className="flex gap-1">
-            {RANGES.map((r) => (
-              <button
-                key={r.value}
-                type="button"
-                onClick={() => setRange(r.value)}
-                className={cx("rounded-md px-2.5 py-1 text-xs touch:px-3 touch:py-2", range === r.value ? "raised bg-panel font-medium text-fg" : "text-muted hover:text-fg")}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-        </div>
+              {switcher}
+            </div>
+            <div className="mt-1.5 flex h-6 items-center px-4 text-body">{points.length > 1 && <Change cents={delta} pct={pct} />}</div>
+            <div className="px-2 pt-4">{history.loading && !history.data ? <Skeleton height={220} /> : <NetWorthChart points={points} series={series} />}</div>
+            <RangeBar range={range} onRange={setRange} />
+          </>
+        )}
       </Card>
 
       <Tabs

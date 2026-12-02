@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Added
 
 - Six more colors for accounts and categories, sorted like a rainbow
+- Brokerage view on the Wealth page: the time-weighted return of all depots without deposits and withdrawals, next to MSCI World, MSCI ACWI, MSCI ACWI IMI, S&P 500 or inflation. Depots linked to Wealthfolio use its daily values, also in the net worth and depot charts
 
 ### Fixed
 

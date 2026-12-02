@@ -17,7 +17,8 @@ use crate::import::{ingest_synced, BalanceCheck, Parsed};
 use crate::util::{iso, new_id, now_ts};
 use client::{normalize_url, Client};
 use mapping::{
-    accounts_of, bookings, orders, security_of, with_securities, Order, WealthfolioAccount,
+    accounts_of, bookings, orders, security_of, valuations, with_securities, Order,
+    WealthfolioAccount,
 };
 
 const SECRET: &str = "wealthfolio-key";
@@ -59,6 +60,7 @@ pub struct WealthfolioInfo {
     pub error: Option<String>,
     pub links: BTreeMap<String, String>,
     pub blocked: Vec<String>,
+    pub history_missing: bool,
 }
 
 fn info(conn: &Connection) -> AppResult<WealthfolioInfo> {
@@ -76,7 +78,15 @@ fn info(conn: &Connection) -> AppResult<WealthfolioInfo> {
     let blocked = stmt
         .query_map(params![id], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
+    let history_missing: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM accounts a WHERE a.connection_id = ?1 AND a.connection_ref IS NOT NULL
+           AND a.kind IN ('depot', 'crypto')
+           AND coalesce((SELECT max(h.date) FROM account_history h WHERE h.account_id = a.id), '') < ?2)",
+        params![id, iso(crate::util::today() - chrono::Duration::days(3))],
+        |r| r.get(0),
+    )?;
     Ok(WealthfolioInfo {
+        history_missing,
         has_key: link.is_some() && crate::secrets::read(SECRET)?.is_some(),
         url: link.as_ref().map(|l| l.url.clone()).unwrap_or_default(),
         synced_at: link.as_ref().and_then(|l| l.synced_at.clone()),
@@ -86,8 +96,21 @@ fn info(conn: &Connection) -> AppResult<WealthfolioInfo> {
     })
 }
 
+fn forget_history(
+    conn: &Connection,
+    where_clause: &str,
+    args: impl rusqlite::Params,
+) -> AppResult<()> {
+    conn.execute(
+        &format!("DELETE FROM account_history WHERE account_id IN (SELECT id FROM accounts WHERE {where_clause})"),
+        args,
+    )?;
+    Ok(())
+}
+
 fn disconnect(conn: &Connection) -> AppResult<()> {
     if let Some(link) = connection(conn)? {
+        forget_history(conn, "connection_id = ?1", params![link.id])?;
         conn.execute(
             "UPDATE accounts SET connection_id = NULL, connection_ref = NULL WHERE connection_id = ?1",
             params![link.id],
@@ -137,11 +160,17 @@ pub fn link(conn: &Connection, wealthfolio_id: &str, account_id: Option<&str>) -
             )));
         }
     }
+    forget_history(
+        conn,
+        "connection_id = ?1 AND connection_ref = ?2",
+        params![wf.id, wealthfolio_id],
+    )?;
     conn.execute(
         "UPDATE accounts SET connection_id = NULL, connection_ref = NULL WHERE connection_id = ?1 AND connection_ref = ?2",
         params![wf.id, wealthfolio_id],
     )?;
     if let Some(account_id) = account_id {
+        forget_history(conn, "id = ?1", params![account_id])?;
         conn.execute(
             "UPDATE accounts SET connection_id = ?2, connection_ref = ?3 WHERE id = ?1",
             params![account_id, wf.id, wealthfolio_id],
@@ -248,6 +277,7 @@ pub struct AccountSync {
     pub updated: usize,
     pub removed: usize,
     pub skipped: usize,
+    pub history: usize,
     pub balance: Option<BalanceCheck>,
 }
 
@@ -263,12 +293,14 @@ struct Target {
     depot: bool,
     currency: String,
     from: Option<String>,
+    history_from: String,
 }
 
 fn targets(conn: &Connection) -> AppResult<Vec<Target>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.name, a.kind, a.currency, a.connection_ref,
-                (SELECT max(t.date) FROM transactions t WHERE t.account_id = a.id)
+                (SELECT max(t.date) FROM transactions t WHERE t.account_id = a.id),
+                (SELECT max(h.date) FROM account_history h WHERE h.account_id = a.id)
          FROM accounts a JOIN bank_connections c ON c.id = a.connection_id
          WHERE c.kind = 'wealthfolio' AND a.connection_ref IS NOT NULL",
     )?;
@@ -277,6 +309,7 @@ fn targets(conn: &Connection) -> AppResult<Vec<Target>> {
             let kind: String = r.get(2)?;
             let last: Option<String> = r.get(5)?;
             let depot = kind == "depot" || kind == "crypto";
+            let history: Option<String> = r.get(6)?;
             Ok(Target {
                 account_id: r.get(0)?,
                 account_name: r.get(1)?,
@@ -287,6 +320,10 @@ fn targets(conn: &Connection) -> AppResult<Vec<Target>> {
                     .filter(|_| !depot)
                     .and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
                     .map(|d| iso(d - chrono::Duration::days(crate::bank::OVERLAP_DAYS))),
+                history_from: history
+                    .and_then(|d| chrono::NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
+                    .map(|d| iso(d - chrono::Duration::days(crate::bank::OVERLAP_DAYS)))
+                    .unwrap_or_else(|| "2000-01-01".into()),
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -321,6 +358,36 @@ fn activities(client: &mut Client, remote: &str, from: Option<&str>) -> AppResul
     Ok(out)
 }
 
+fn next_page(
+    start: chrono::NaiveDate,
+    last: Option<chrono::NaiveDate>,
+    truncated: bool,
+    today: chrono::NaiveDate,
+) -> Option<chrono::NaiveDate> {
+    let last = last?;
+    (truncated && last >= start && last < today).then(|| last + chrono::Duration::days(1))
+}
+
+fn valuation_history(client: &mut Client, remote: &str, from: &str) -> AppResult<History> {
+    let today = crate::util::today();
+    let mut out: History = Vec::new();
+    let mut start = crate::util::parse_date(from).unwrap_or_default();
+    loop {
+        let result = client.tool(
+            "get_valuation_history",
+            json!({ "accountId": remote, "startDate": iso(start), "endDate": iso(today) }),
+        )?;
+        let page = valuations(&result);
+        let truncated = result.get("truncated").and_then(Value::as_bool) == Some(true);
+        let last = page.last().map(|v| v.0);
+        out.extend(page);
+        match next_page(start, last, truncated, today) {
+            Some(next) => start = next,
+            None => return Ok(out),
+        }
+    }
+}
+
 fn load_securities(
     client: &mut Client,
     orders: &[Order],
@@ -340,9 +407,24 @@ fn load_securities(
     Ok(())
 }
 
+type History = Vec<(chrono::NaiveDate, i64, i64)>;
+
 enum Fetched {
-    Depot(Vec<Order>, usize),
+    Depot(Vec<Order>, usize, History),
     Cash(Parsed),
+}
+
+fn store_history(conn: &Connection, account_id: &str, history: &History) -> AppResult<()> {
+    let tx = conn.unchecked_transaction()?;
+    for (day, value, contribution) in history {
+        tx.execute(
+            "INSERT INTO account_history (account_id, date, value_cents, contribution_cents) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(account_id, date) DO UPDATE SET value_cents = excluded.value_cents, contribution_cents = excluded.contribution_cents",
+            params![account_id, iso(*day), value, contribution],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 pub(crate) fn run(state: &AppState, url: &str, key: &str) -> AppResult<SyncSummary> {
@@ -361,7 +443,8 @@ pub(crate) fn run(state: &AppState, url: &str, key: &str) -> AppResult<SyncSumma
         fetched.push(if t.depot {
             let (orders, skipped) = orders(&list);
             load_securities(&mut client, &orders, &mut securities)?;
-            Fetched::Depot(orders, skipped)
+            let history = valuation_history(&mut client, &t.remote, &t.history_from)?;
+            Fetched::Depot(orders, skipped, history)
         } else {
             Fetched::Cash(bookings(&list, &t.currency))
         });
@@ -378,10 +461,12 @@ pub(crate) fn run(state: &AppState, url: &str, key: &str) -> AppResult<SyncSumma
             ..Default::default()
         };
         summary.accounts.push(match data {
-            Fetched::Depot(orders, skipped) => {
+            Fetched::Depot(orders, skipped, history) => {
                 let (trades, unknown) = with_securities(orders, &securities);
                 let done = mirror(&conn, &t.account_id, SOURCE, &trades, &unknown)?;
+                store_history(&conn, &t.account_id, &history)?;
                 AccountSync {
+                    history: history.len(),
                     added: done.added,
                     updated: done.updated,
                     removed: done.removed,
@@ -475,5 +560,67 @@ mod tests {
         let after = info(&conn).unwrap();
         assert!(after.links.is_empty());
         assert_eq!(after.url, "");
+    }
+
+    #[test]
+    fn history_paging_stops_when_the_server_repeats_itself() {
+        let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let today = day("2026-12-02");
+        let start = day("2026-01-01");
+        assert_eq!(
+            next_page(start, Some(day("2026-06-30")), true, today),
+            Some(day("2026-07-01"))
+        );
+        assert_eq!(
+            next_page(start, Some(day("2026-06-30")), false, today),
+            None
+        );
+        assert_eq!(next_page(start, Some(today), true, today), None);
+        assert_eq!(next_page(start, None, true, today), None);
+        assert_eq!(
+            next_page(day("2026-07-01"), Some(day("2026-06-30")), true, today),
+            None
+        );
+    }
+
+    #[test]
+    fn history_is_upserted_and_dropped_with_the_link() {
+        let conn = open_in_memory();
+        setup(&conn);
+        let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let count = |conn: &Connection| -> i64 {
+            conn.query_row("SELECT COUNT(*) FROM account_history", [], |r| r.get(0))
+                .unwrap()
+        };
+        conn.execute("UPDATE accounts SET kind = 'depot' WHERE id = 'giro'", [])
+            .unwrap();
+        link(&conn, "wf-depot", Some("giro")).unwrap();
+        assert!(info(&conn).unwrap().history_missing);
+        store_history(&conn, "giro", &vec![(day("2026-01-01"), 100, 100)]).unwrap();
+        assert!(info(&conn).unwrap().history_missing);
+        store_history(&conn, "giro", &vec![(crate::util::today(), 100, 100)]).unwrap();
+        assert!(!info(&conn).unwrap().history_missing);
+        conn.execute("DELETE FROM account_history", []).unwrap();
+        store_history(
+            &conn,
+            "giro",
+            &vec![(day("2026-01-01"), 100, 100), (day("2026-01-02"), 101, 100)],
+        )
+        .unwrap();
+        store_history(&conn, "giro", &vec![(day("2026-01-02"), 102, 100)]).unwrap();
+        let value: i64 = conn
+            .query_row(
+                "SELECT value_cents FROM account_history WHERE date = '2026-01-02'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!((count(&conn), value), (2, 102));
+        link(&conn, "wf-depot", None).unwrap();
+        assert_eq!(count(&conn), 0);
+        link(&conn, "wf-depot", Some("giro")).unwrap();
+        store_history(&conn, "giro", &vec![(day("2026-01-01"), 100, 100)]).unwrap();
+        disconnect(&conn).unwrap();
+        assert_eq!(count(&conn), 0);
     }
 }

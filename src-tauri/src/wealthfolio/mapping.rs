@@ -259,6 +259,27 @@ pub fn bookings(activities: &[Value], currency: &str) -> Parsed {
     }
 }
 
+pub fn valuations(value: &Value) -> Vec<(NaiveDate, i64, i64)> {
+    let cents = |v: &Value, k: &str| {
+        v.get(k)
+            .and_then(Value::as_f64)
+            .map(|x| (x * 100.0).round() as i64)
+    };
+    value
+        .get("valuations")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            Some((
+                NaiveDate::parse_from_str(v.get("date")?.as_str()?.get(..10)?, "%Y-%m-%d").ok()?,
+                cents(v, "totalValue")?,
+                cents(v, "netContribution")?,
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -292,6 +313,22 @@ pub mod tests {
             "amount": amount, "currency": "EUR", "notes": format!("Beispiel {id} [09:00:00.000]"),
             "cashBalance": balance, "cashBalanceScope": "ROW"
         })
+    }
+
+    #[test]
+    fn valuations_become_daily_values() {
+        let value = json!({ "valuations": [
+            { "date": "2026-09-04", "totalValue": 1495.0079, "netContribution": 1501, "currency": "EUR" },
+            { "date": "2026-09-05", "totalValue": null, "netContribution": 1501 }
+        ] });
+        assert_eq!(
+            valuations(&value),
+            vec![(
+                NaiveDate::from_ymd_opt(2026, 9, 4).unwrap(),
+                149_501,
+                150_100
+            )]
+        );
     }
 
     #[test]

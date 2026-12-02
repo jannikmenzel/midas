@@ -12,7 +12,7 @@ use crate::detect::Suggestion;
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
 use crate::import::{CsvMapping, CsvPreview, ImportDraft, ImportLogPage, ImportResult};
-use crate::networth::{NetWorth, Point};
+use crate::networth::{NetWorth, Performance, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
 use crate::review::{ReviewCard, ReviewDecision};
 use crate::rules::{Rule, RuleInput};
@@ -131,6 +131,7 @@ macro_rules! commands {
             tauri::generate_handler![
                 $($name,)*
                 refresh_quotes,
+                crate::benchmarks::refresh_benchmark,
                 crate::fints::fints_available,
                 crate::fints::fints_banks,
                 crate::fints::bank_connections,
@@ -240,6 +241,8 @@ commands! {
 
     read networth::net_worth() -> NetWorth, "Current net worth with assets, liabilities, securities and the value of every account.";
     read networth::net_worth_history(range: String) -> Vec<Point>, "Net worth over time. range is 1m, 3m, 6m, ytd, 1y, 5y or max.";
+    read networth::brokerage_performance(range: String) -> Performance, "Market return of the depot and crypto accounts with deposits and withdrawals taken out (time-weighted), next to the chosen benchmark. Percent values are plain numbers, 5.2 means 5.2 %. range is 1m, 3m, 6m, ytd, 1y, 5y or max.";
+    write benchmarks::set_benchmark(key: Option<String>) -> (), "Sets the index the brokerage return is compared with: msci_world, msci_acwi, msci_acwi_imi, sp500 or inflation. null clears it.";
 }
 
 #[tauri::command]

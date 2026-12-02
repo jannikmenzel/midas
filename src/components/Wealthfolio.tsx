@@ -6,6 +6,7 @@ import { useQuery } from "../lib/hooks";
 import { t } from "../lib/i18n";
 import { COLORS } from "../lib/labels";
 import { dataChanged, useDataChanged } from "../lib/nav";
+import { isTouch } from "../lib/platform";
 import { queries } from "../lib/queries";
 import { afterFirstSync } from "../lib/sync";
 import { DeleteButton } from "./DeleteButton";
@@ -31,10 +32,16 @@ export function runWealthfolioSync(): Promise<WealthfolioSync> {
   return running;
 }
 
+export const wealthfolioReady = (info: WealthfolioInfo | null | undefined) => Boolean(info?.url && info.has_key && Object.keys(info.links).length);
+
+export async function syncWealthfolio(toast: ReturnType<typeof useToast>) {
+  report(toast, await runWealthfolioSync());
+}
+
 function report(toast: ReturnType<typeof useToast>, result: WealthfolioSync) {
   const n = result.accounts.reduce((sum, a) => sum + a.added + a.updated + a.removed, 0);
+  if (n || result.accounts.some((a) => a.history > 0)) dataChanged();
   if (n) {
-    dataChanged();
     toast.success(n === 1 ? t("Wealthfolio: 1 change") : t("Wealthfolio: {n} changes", { n }));
   }
   for (const a of result.accounts) {
@@ -69,7 +76,7 @@ export function useWealthfolioAutoSync(ready: boolean) {
     afterFirstSync()
       .then(() => api.wealthfolioInfo())
       .then(async (info) => {
-        if (!info.url || !info.has_key || !Object.keys(info.links).length || isToday(info.synced_at)) return;
+        if (!wealthfolioReady(info) || (!isTouch() && isToday(info.synced_at) && !info.history_missing)) return;
         report(toast, await runWealthfolioSync());
       })
       .catch(() => {});

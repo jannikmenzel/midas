@@ -20,7 +20,7 @@ vi.mock("../lib/api", async (original) => {
   return { ...mod, api: { ...mod.api, ...mock } };
 });
 
-const empty: WealthfolioInfo = { url: "", has_key: false, synced_at: null, error: null, links: {}, blocked: [] };
+const empty: WealthfolioInfo = { url: "", has_key: false, synced_at: null, error: null, links: {}, blocked: [], history_missing: false };
 const connected: WealthfolioInfo = { ...empty, url: "https://wf.example.com", has_key: true };
 
 const account = (id: string, name: string, kind: Account["kind"]): Account => ({

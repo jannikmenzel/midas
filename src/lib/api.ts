@@ -373,6 +373,7 @@ export interface WealthfolioInfo {
   error: string | null;
   links: Record<string, string>;
   blocked: string[];
+  history_missing: boolean;
 }
 
 export interface WealthfolioAccount {
@@ -384,7 +385,7 @@ export interface WealthfolioAccount {
 }
 
 export interface WealthfolioSync {
-  accounts: { account_id: string; account_name: string; added: number; updated: number; removed: number; skipped: number; balance: BalanceCheck | null }[];
+  accounts: { account_id: string; account_name: string; added: number; updated: number; removed: number; skipped: number; history: number; balance: BalanceCheck | null }[];
 }
 
 export interface BankHit {
@@ -711,6 +712,22 @@ export interface Point {
 
 export type Range = "1m" | "3m" | "6m" | "ytd" | "1y" | "5y" | "max";
 
+export interface ReturnPoint {
+  date: string;
+  value_cents: number;
+  return_pct: number;
+  benchmark_pct: number | null;
+}
+
+export interface Performance {
+  value_cents: number;
+  gain_cents: number;
+  flows_cents: number;
+  return_pct: number;
+  benchmark: { key: string; name: string; return_pct: number | null } | null;
+  points: ReturnPoint[];
+}
+
 export interface QuoteRefresh {
   updated: number;
   prices: number;
@@ -829,4 +846,7 @@ export const api = {
 
   netWorth: () => invoke<NetWorth>("net_worth"),
   netWorthHistory: (range: Range) => invoke<Point[]>("net_worth_history", { range }),
+  brokeragePerformance: (range: Range) => invoke<Performance>("brokerage_performance", { range }),
+  setBenchmark: (key: string | null) => invoke<void>("set_benchmark", { key }),
+  refreshBenchmark: (force: boolean) => invoke<boolean>("refresh_benchmark", { force }),
 };

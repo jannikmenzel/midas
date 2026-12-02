@@ -1,6 +1,7 @@
 mod accounts;
 mod assets;
 mod bank;
+mod benchmarks;
 mod catalog;
 mod categories;
 mod commands;
