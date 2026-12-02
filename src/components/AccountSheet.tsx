@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { api, errorMessage, type Account, type AccountInput, type AccountKind, type Valuation } from "../lib/api";
 import { centsToInput, date, money, parseMoney, todayIso } from "../lib/format";
 import { t } from "../lib/i18n";
-import { ACCOUNT_KINDS, COLORS, valuedByHand } from "../lib/labels";
+import { ACCOUNT_KINDS, COLORS, DEFAULT_COLOR, valuedByHand } from "../lib/labels";
 import { dataChanged } from "../lib/nav";
 import { Button, cx, DateInput, Field, IbanInput, Input, PickSelect, Sheet, Toggle, useToast } from "./ui";
 import { DeleteButton, DeleteIcon } from "./DeleteButton";
@@ -13,7 +13,7 @@ import { WealthfolioSource } from "./Wealthfolio";
 export type AccountTarget = Account | { kind: AccountKind } | null;
 
 function empty(kind: AccountKind): AccountInput {
-  return { name: "", kind, institution: null, iban: null, currency: "EUR", opening_balance_cents: 0, color: COLORS[0], in_net_worth: true, archived: false };
+  return { name: "", kind, institution: null, iban: null, currency: "EUR", opening_balance_cents: 0, color: DEFAULT_COLOR, in_net_worth: true, archived: false };
 }
 
 export function ColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {

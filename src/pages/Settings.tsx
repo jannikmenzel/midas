@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Plus, Wand2 } from "lucide-react";
 import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type ImportLogEntry, type McpAccess, type McpSetup, type Rule, type RuleInput } from "../lib/api";
@@ -7,7 +7,7 @@ import { useAsync, useQuery } from "../lib/hooks";
 import { IMPORTS_PAGE_SIZE, queries, type Query } from "../lib/queries";
 import { useDesktop } from "../lib/platform";
 import { LANGUAGES, lang, t } from "../lib/i18n";
-import { ACCOUNT_KINDS, categoryName, categoryOptions, COLORS } from "../lib/labels";
+import { ACCOUNT_KINDS, categoryName, categoryOptions, DEFAULT_COLOR } from "../lib/labels";
 import { dataChanged, notifyUpdateChecked, useApp, useDataChanged, type Theme } from "../lib/nav";
 import { AccountSheet, ColorPicker, type AccountTarget } from "../components/AccountSheet";
 import { DeleteButton } from "../components/DeleteButton";
@@ -20,6 +20,15 @@ import { useBackClose, useEscape } from "../components/overlay";
 import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
 
 type Tab = "general" | "accounts" | "categories" | "rules";
+
+function HeaderAction({ slot, children }: { slot: HTMLElement | null; children: ReactNode }) {
+  return (
+    <>
+      {slot && createPortal(<div className="max-sm:hidden">{children}</div>, slot)}
+      <div className="sm:hidden">{children}</div>
+    </>
+  );
+}
 
 function useData<T>(query: Query<T>) {
   const state = useQuery(query);
@@ -392,7 +401,7 @@ function ImportLogRow({ log }: { log: ImportLogEntry }) {
   );
 }
 
-function Accounts() {
+function Accounts({ slot }: { slot: HTMLElement | null }) {
   const accounts = useData(queries.accounts());
   const imports = useData(queries.imports());
   const toast = useToast();
@@ -451,11 +460,11 @@ function Accounts() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
+      <HeaderAction slot={slot}>
         <Button variant="primary" icon={<Plus className="size-3.5" />} className="w-full sm:w-auto" onClick={() => setSheet({ kind: "checking" })}>
           {t("Add account")}
         </Button>
-      </div>
+      </HeaderAction>
       <Card>
         {list.length === 0 ? (
           <Empty title={t("No accounts yet")} />
@@ -599,7 +608,7 @@ function CategoryDialog({ target, categories, onClose }: { target: CategoryInput
   );
 }
 
-function Categories() {
+function Categories({ slot }: { slot: HTMLElement | null }) {
   const categories = useData(queries.categories());
   const [edit, setEdit] = useState<CategoryInput | null>(null);
   const list = categories.data ?? [];
@@ -610,7 +619,7 @@ function Categories() {
   ];
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
+      <HeaderAction slot={slot}>
         <Button
           variant="primary"
           icon={<Plus className="size-3.5" />}
@@ -620,13 +629,13 @@ function Categories() {
               name: "",
               kind: "expense",
               parent_id: null,
-              color: COLORS[0],
+              color: DEFAULT_COLOR,
             })
           }
         >
           {t("New category")}
         </Button>
-      </div>
+      </HeaderAction>
       {sections.map((s) => (
         <Card key={s.kind} title={s.title}>
           <ul className="divide-y divide-line">
@@ -902,6 +911,7 @@ function Rules() {
 export default function SettingsPage() {
   const { params } = useApp();
   const [tab, setTab] = useState<Tab>((params.tab as Tab) ?? "general");
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("Settings")} subtitle={t("Accounts, categories and rules.")} />
@@ -915,11 +925,12 @@ export default function SettingsPage() {
           ]}
           value={tab}
           onChange={setTab}
+          actions={<div ref={setSlot} className="contents" />}
         />
       </div>
       {tab === "general" && <General />}
-      {tab === "accounts" && <Accounts />}
-      {tab === "categories" && <Categories />}
+      {tab === "accounts" && <Accounts slot={slot} />}
+      {tab === "categories" && <Categories slot={slot} />}
       {tab === "rules" && <Rules />}
     </div>
   );

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Six more colors for accounts and categories, sorted like a rainbow
+
 ### Fixed
 
 - On phones, the page scrolls again when the swipe starts on tab or period bars

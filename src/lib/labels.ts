@@ -69,7 +69,25 @@ export function categoryOptions(categories: Category[], kinds?: Category["kind"]
   return none ? [{ value: "", label: none }, ...options] : options;
 }
 
-export const COLORS = ["#a3842c", "#c27c3a", "#b5566a", "#8c5a8f", "#5d6b99", "#4f7a8a", "#3f8a6e", "#6b7f3a", "#8a6a4f", "#7d879c"];
+export const COLORS = [
+  "#b24d44",
+  "#c27c3a",
+  "#a3842c",
+  "#6b7f3a",
+  "#4f8a45",
+  "#3f8a6e",
+  "#3a8a8a",
+  "#4f7a8a",
+  "#4a77b0",
+  "#5d6b99",
+  "#6e5fa6",
+  "#8c5a8f",
+  "#b0608f",
+  "#b5566a",
+  "#8a6a4f",
+  "#7d879c",
+];
+export const DEFAULT_COLOR = "#a3842c";
 
 export function valuedByHand(kind: AccountKind): boolean {
   return kind === "loan" || kind === "property" || kind === "vehicle" || kind === "other";
