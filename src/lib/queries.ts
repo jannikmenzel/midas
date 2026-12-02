@@ -26,6 +26,7 @@ export const queries = {
   rules: () => ({ key: "rules", fn: () => api.listRules() }),
   imports: () => ({ key: "imports", fn: () => api.listImportsPage(IMPORTS_PAGE_SIZE, 0) }),
   syncableBanks: () => ({ key: "syncable_banks", fn: syncableBanks }),
+  wealthfolio: () => ({ key: "wealthfolio_info", fn: () => api.wealthfolioInfo() }),
   netWorth: () => ({ key: "net_worth", fn: () => api.netWorth() }),
   history: (range: Range) => ({ key: `net_worth_history:${range}`, fn: () => api.netWorthHistory(range) }),
   performance: (range: Range) => ({ key: `brokerage_performance:${range}`, fn: () => api.brokeragePerformance(range) }),

@@ -8,6 +8,7 @@ import { locale, t } from "../lib/i18n";
 import { translated } from "../lib/labels";
 import { useApp, useDataChanged } from "../lib/nav";
 import { requestAllBankSync } from "../components/BankSync";
+import { syncWealthfolio, wealthfolioReady } from "../components/Wealthfolio";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
 import { Amount, AnimatedMoney, Button, Card, CategoryBadge, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Skeleton, useToast } from "../components/ui";
@@ -164,17 +165,22 @@ export default function Overview() {
   const page = useQuery(queries.monthTotals("this_month"));
   const previous = useQuery(queries.monthTotals("last_month"));
   const banks = useQuery(queries.syncableBanks());
+  const wealthfolio = useQuery(queries.wealthfolio());
   useDataChanged(accounts.reload);
   useDataChanged(worth.reload);
   useDataChanged(page.reload);
   useDataChanged(previous.reload);
   useDataChanged(banks.reload);
+  useDataChanged(wealthfolio.reload);
 
   const list = accounts.data ?? [];
   const p = page.data;
   const prev = previous.data;
-  const canSync = Boolean(banks.data?.length);
-  const syncAllAccounts = () => requestAllBankSync().catch((e) => toast.error(errorMessage(e)));
+  const canSync = Boolean(banks.data?.length) || wealthfolioReady(wealthfolio.data);
+  const syncAllAccounts = () => {
+    requestAllBankSync().catch((e) => toast.error(errorMessage(e)));
+    if (wealthfolioReady(wealthfolio.data)) syncWealthfolio(toast).catch((e) => toast.error(errorMessage(e)));
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -189,7 +195,7 @@ export default function Overview() {
               title={t("Sync all accounts")}
               icon={<RefreshCw className="size-4 touch:size-5" />}
               className="md:hidden"
-              onClick={() => void syncAllAccounts()}
+              onClick={syncAllAccounts}
             />
           )
         }
