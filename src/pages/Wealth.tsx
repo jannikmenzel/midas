@@ -306,49 +306,49 @@ function Brokerage({ range, onRange, switcher }: { range: Range; onRange: (r: Ra
   };
   return (
     <>
-      <div className="flex items-start justify-between gap-3 px-4 pt-4 md:flex-wrap">
-        <div className="min-w-0">
-          <span className="text-xs text-muted">{t("Performance")}</span>
-          <div className="mt-0.5 h-8 leading-8 whitespace-nowrap">
-            <span className="tabular text-2xl font-semibold tracking-tight">
-              {p ? percent(p.return_pct) : <span className="inline-block h-6 w-[7ch] animate-pulse rounded bg-subtle align-middle" />}
-            </span>
-            {p && bench !== null && (
-              <span className="ml-4 hidden text-body @min-[40rem]:inline">
-                {versus}
-                <span className="ml-1.5 text-muted">{label}</span>
+      <Card className="@container overflow-hidden">
+        <div className="flex items-start justify-between gap-3 px-4 pt-4 md:flex-wrap">
+          <div className="min-w-0">
+            <span className="text-xs text-muted">{t("Performance")}</span>
+            <div className="mt-0.5 h-8 leading-8 whitespace-nowrap">
+              <span className="tabular text-2xl font-semibold tracking-tight">
+                {p ? percent(p.return_pct) : <span className="inline-block h-6 w-[7ch] animate-pulse rounded bg-subtle align-middle" />}
               </span>
-            )}
+              {p && bench !== null && (
+                <span className="ml-4 hidden text-body @min-[40rem]:inline">
+                  {versus}
+                  <span className="ml-1.5 text-muted">{label}</span>
+                </span>
+              )}
+            </div>
           </div>
+          {switcher}
         </div>
-        {switcher}
-      </div>
-      <div className="mt-1.5 flex h-6 items-center justify-between gap-3 px-4 text-body">
-        <span className="shrink-0">{p && p.points.length > 1 && <Change cents={p.gain_cents} pct={null} />}</span>
-        <span className="flex min-w-0 items-center justify-end gap-2 @min-[40rem]:hidden">
-          {p && bench !== null && <span className="shrink-0 whitespace-nowrap">{versus}</span>}
-          {picker("h-6 w-40 min-w-0 text-xs")}
-        </span>
-      </div>
-      <div className="px-2 pt-4">
-        {perf.loading && !p ? (
-          <Skeleton height={220} />
-        ) : p && p.points.length > 0 ? (
-          <ReturnChart points={p.points} benchmark={label} />
-        ) : (
-          <div className="flex h-[220px] items-center justify-center text-body text-muted">{t("No orders yet")}</div>
-        )}
-      </div>
-      <RangeBar
-        range={range}
-        onRange={onRange}
-        extra={
-          <span className="flex items-center gap-2 text-xs text-muted">
-            {t("Compare with")}
-            {picker("h-6 w-44 text-xs")}
-          </span>
-        }
-      />
+        <div className="mt-1.5 flex h-6 items-center justify-between gap-3 px-4 text-body">
+          <span className="shrink-0">{p && p.points.length > 1 && <Change cents={p.gain_cents} pct={null} />}</span>
+          {p && bench !== null && <span className="shrink-0 whitespace-nowrap @min-[40rem]:hidden">{versus}</span>}
+        </div>
+        <div className="px-2 pt-4">
+          {perf.loading && !p ? (
+            <Skeleton height={220} />
+          ) : p && p.points.length > 0 ? (
+            <ReturnChart points={p.points} benchmark={label} />
+          ) : (
+            <div className="flex h-[220px] items-center justify-center text-body text-muted">{t("No orders yet")}</div>
+          )}
+        </div>
+        <RangeBar
+          range={range}
+          onRange={onRange}
+          extra={
+            <span className="flex items-center gap-2 text-xs text-muted">
+              {t("Compare with")}
+              {picker("h-6 w-44 text-xs")}
+            </span>
+          }
+        />
+      </Card>
+      <div className="@min-[40rem]:hidden">{picker("w-full")}</div>
     </>
   );
 }
@@ -457,11 +457,11 @@ export default function Wealth() {
         }}
       />
 
-      <Card className="@container overflow-hidden">
+      <div className="@container flex flex-col gap-2">
         {series === "brokerage" ? (
           <Brokerage range={range} onRange={setRange} switcher={switcher} />
         ) : (
-          <>
+          <Card className="@container overflow-hidden">
             <div className="flex items-start justify-between gap-3 px-4 pt-4 md:flex-wrap">
               <div className="min-w-0">
                 <span className="text-xs text-muted">{series === "total" ? t("Net worth") : t("Depot value")}</span>
@@ -478,9 +478,9 @@ export default function Wealth() {
             <div className="mt-1.5 flex h-6 items-center px-4 text-body">{points.length > 1 && <Change cents={delta} pct={pct} />}</div>
             <div className="px-2 pt-4">{history.loading && !history.data ? <Skeleton height={220} /> : <NetWorthChart points={points} series={series} />}</div>
             <RangeBar range={range} onRange={setRange} />
-          </>
+          </Card>
         )}
-      </Card>
+      </div>
 
       <EmergencyFund />
 
