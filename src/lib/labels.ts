@@ -17,7 +17,7 @@ export const ACCOUNT_KINDS: Record<AccountKind, string> = {
   credit_card: t("Credit card"),
   cash: t("Cash"),
   depot: t("Brokerage account"),
-  crypto: t("Crypto wallet"),
+  crypto: t("Crypto"),
   loan: t("Loan"),
   property: t("Real estate"),
   vehicle: t("Vehicle"),

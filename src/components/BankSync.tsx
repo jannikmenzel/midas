@@ -259,7 +259,7 @@ export function useBankAutoSync(ready: boolean) {
   }, [ready]);
 }
 
-function blzOf(iban: string | null): string | null {
+export function blzOf(iban: string | null): string | null {
   const clean = (iban ?? "").replace(/\s/g, "").toUpperCase();
   return clean.startsWith("DE") && clean.length === 22 ? clean.slice(4, 12) : null;
 }
@@ -387,7 +387,7 @@ export function BankLink({ accountId, iban }: { accountId: string; iban: string 
                 aria-expanded={savedLogins.open}
                 value={user}
                 onChange={(e) => setUser(e.target.value)}
-                placeholder={bank.name}
+                placeholder={t("Login name at {bank}", { bank: bank.name })}
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}

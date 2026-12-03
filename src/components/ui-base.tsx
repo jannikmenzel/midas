@@ -39,6 +39,12 @@ export const Button = forwardRef<
   );
 });
 
+const TOOL_BUTTON = "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg/70 hover:bg-hover hover:text-fg touch:size-11 touch:rounded-lg";
+
+export function ToolButton({ className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return <button type="button" className={cx(TOOL_BUTTON, className)} {...rest} />;
+}
+
 export function IconButton({ label, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
     <button

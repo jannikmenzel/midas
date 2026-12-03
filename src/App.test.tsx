@@ -33,7 +33,7 @@ const account = {
 
 beforeEach(() => {
   Object.assign(data, {
-    get_settings: { language: "en", quotes_enabled: false, quotes_refreshed_at: null },
+    get_settings: { language: "en", quotes_enabled: false, quotes_refreshed_at: null, check_updates: true, onboarded: true },
     pin_enabled: false,
     list_accounts: [],
     net_worth: { total_cents: 0, assets_cents: 0, liabilities_cents: 0, securities_cents: 0, invested_cents: 0, groups: [], accounts: [] },
@@ -67,7 +67,7 @@ test("welcomes new users without accounts", async () => {
 });
 
 test("updates prices once on start when the price service is on", async () => {
-  data.get_settings = { language: "en", quotes_enabled: true, quotes_refreshed_at: null };
+  data.get_settings = { language: "en", quotes_enabled: true, quotes_refreshed_at: null, check_updates: true, onboarded: true };
   data.refresh_quotes = { updated: 0, failed: [] };
   vi.mocked(invoke).mockClear();
   const refreshes = () => vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "refresh_quotes").length;
@@ -210,7 +210,7 @@ test("opens statistics from the overview and averages completed months", async (
 });
 
 test("updates prices only after the first sync", async () => {
-  data.get_settings = { language: "en", quotes_enabled: true, quotes_refreshed_at: null };
+  data.get_settings = { language: "en", quotes_enabled: true, quotes_refreshed_at: null, check_updates: true, onboarded: true };
   data.refresh_quotes = { updated: 0, failed: [] };
   data.sync_settings = { url: "https://example.com/dav", user: "demo", has_password: true, configured: true, synced_at: null };
   data.sync_now = { outcome: "up_to_date", info: data.sync_settings };

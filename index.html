@@ -107,6 +107,10 @@
       #splash.out > * {
         animation: splash-out 160ms ease-in forwards;
       }
+      #splash.handoff.out > svg,
+      #splash.handoff.out > .wordmark {
+        animation: none;
+      }
       @keyframes splash-fade {
         from {
           opacity: 0;

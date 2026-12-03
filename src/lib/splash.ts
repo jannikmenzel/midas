@@ -25,6 +25,10 @@ const painted = () => new Promise<void>((resolve) => requestAnimationFrame(() =>
 
 let gone: Promise<void> | null = null;
 
+export function keepSplashMark() {
+  document.getElementById("splash")?.classList.add("handoff");
+}
+
 export function dismissSplash(): Promise<void> {
   if (gone) return gone;
   const el = document.getElementById("splash");

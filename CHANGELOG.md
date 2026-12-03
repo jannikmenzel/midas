@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- A setup on first start: pick what you have, create the accounts, connect your bank over FinTS and depots through Wealthfolio, choose theme, PIN and prices
+
+### Changed
+
+- The bank login field asks for the login name instead of showing the bank name
+- The account kind "Crypto wallet" is now just called "Crypto"
+- The theme is picked with small previews in the settings instead of a dropdown
+- The Wealthfolio key field lists the needed permissions without "Needs" in front
+
+### Fixed
+
+- Settings changed in quick succession no longer undo each other
+
 ## [0.7.1] - 2026-12-02
 
 ### Added

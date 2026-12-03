@@ -11,6 +11,7 @@ export interface Settings {
   quotes_enabled: boolean;
   quotes_refreshed_at: string | null;
   check_updates: boolean;
+  onboarded: boolean;
 }
 
 export interface McpAccess {
@@ -873,3 +874,11 @@ export const api = {
   setBenchmark: (key: string | null) => invoke<void>("set_benchmark", { key }),
   refreshBenchmark: (force: boolean) => invoke<boolean>("refresh_benchmark", { force }),
 };
+
+let settingsQueue: Promise<unknown> = Promise.resolve();
+
+export function patchSettings(patch: Partial<Settings>): Promise<Settings> {
+  const run = settingsQueue.then(async () => api.saveSettings({ ...(await api.getSettings()), ...patch }));
+  settingsQueue = run.catch(() => undefined);
+  return run;
+}

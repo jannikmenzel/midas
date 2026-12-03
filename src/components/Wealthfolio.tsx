@@ -219,7 +219,7 @@ export function WealthfolioCard() {
   return (
     <Card title="Wealthfolio" actions={connected && info.synced_at && <Badge>{t("Fetched {time}", { time: relativeTime(info.synced_at) })}</Badge>}>
       <div className="flex flex-col gap-4 p-4">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="flex flex-col gap-4">
           <Field label={t("Address")}>
             <Input
               value={url}
@@ -236,7 +236,7 @@ export function WealthfolioCard() {
               type="password"
               value={key}
               onChange={(e) => setKey(e.target.value)}
-              placeholder={info.has_key ? t("Saved") : t("Needs accounts:read, activities:read and holdings:read")}
+              placeholder={info.has_key ? t("Saved") : t("accounts:read, activities:read, holdings:read")}
               autoComplete="off"
             />
           </Field>

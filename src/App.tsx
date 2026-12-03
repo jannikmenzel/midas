@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, type LucideIcon } from "lucide-react";
 import { api, errorMessage, type Settings } from "./lib/api";
 import { AppContext, dataChanged, type Route, type RouteParams, type Theme } from "./lib/nav";
-import { cx, ErrorNote, PrivacyToggle, Sheet } from "./components/ui";
+import { cx, ErrorNote, PrivacyToggle, Sheet, ToolButton } from "./components/ui";
 import { isLang, lang, setLang, t } from "./lib/i18n";
 import { dismissSplash } from "./lib/splash";
 import { isMasked, usePrivacy } from "./lib/privacy";
@@ -26,6 +26,7 @@ import Transactions from "./pages/Transactions";
 import Contracts from "./pages/Contracts";
 import Wealth from "./pages/Wealth";
 import SettingsPage from "./pages/Settings";
+import Onboarding from "./pages/Onboarding";
 
 const NAV: { route: Route; label: string; icon: LucideIcon }[] = [
   { route: "overview", label: t("Overview"), icon: LayoutDashboard },
@@ -250,6 +251,13 @@ export default function App() {
   }
   if (!settings || !warm || locked === null) return null;
   if (locked) return <LockScreen ready={splashGone} onUnlock={() => setLocked(false)} />;
+  const context = { route, params, go, settings, reloadSettings, theme, setTheme, openSearch: () => setPaletteOpen(true) };
+  if (!settings.onboarded)
+    return (
+      <AppContext.Provider value={context}>
+        <Onboarding />
+      </AppContext.Provider>
+    );
 
   const page = (() => {
     switch (route) {
@@ -269,7 +277,7 @@ export default function App() {
   })();
 
   return (
-    <AppContext.Provider value={{ route, params, go, settings, reloadSettings, theme, setTheme, openSearch: () => setPaletteOpen(true) }}>
+    <AppContext.Provider value={context}>
       <div className="relative isolate flex h-full flex-col">
         <div className="sky" aria-hidden />
         <header
@@ -290,15 +298,9 @@ export default function App() {
             <kbd className="ml-auto hidden rounded border border-fg/15 px-1 text-2xs md:inline touch:hidden">{keys("⌘K", "Ctrl+K")}</kbd>
           </button>
           <div className="flex items-center justify-end gap-1 md:pr-2">
-            <button
-              type="button"
-              onClick={() => (compact ? setAdding(true) : openImport())}
-              aria-label={compact ? t("Add") : t("Import")}
-              title={compact ? undefined : t("Import")}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg/70 hover:bg-hover hover:text-fg touch:size-11 touch:rounded-lg"
-            >
+            <ToolButton onClick={() => (compact ? setAdding(true) : openImport())} aria-label={compact ? t("Add") : t("Import")} title={compact ? undefined : t("Import")}>
               <Plus className="size-4 touch:size-5" />
-            </button>
+            </ToolButton>
             <PrivacyToggle />
           </div>
         </header>

@@ -29,6 +29,8 @@ pub struct Settings {
     pub quotes_refreshed_at: Option<String>,
     #[serde(default = "enabled")]
     pub check_updates: bool,
+    #[serde(default)]
+    pub onboarded: bool,
 }
 
 fn enabled() -> bool {
@@ -41,6 +43,7 @@ pub fn get_settings(conn: &Connection) -> AppResult<Settings> {
         quotes_enabled: get(conn, "quotes_enabled")?.as_deref() == Some("1"),
         quotes_refreshed_at: get(conn, "quotes_refreshed_at")?,
         check_updates: get(conn, "check_updates")?.as_deref() != Some("0"),
+        onboarded: get(conn, "onboarded")?.as_deref() == Some("1"),
     })
 }
 
@@ -61,6 +64,9 @@ pub fn save_settings(conn: &Connection, settings: Settings) -> AppResult<Setting
         "check_updates",
         if settings.check_updates { "1" } else { "0" },
     )?;
+    if settings.onboarded {
+        set(conn, "onboarded", "1")?;
+    }
     crate::i18n::set_language(language);
     get_settings(conn)
 }
@@ -99,6 +105,7 @@ mod tests {
         let s = get_settings(&conn).unwrap();
         assert_eq!((s.language.as_str(), s.quotes_enabled), ("en", false));
         assert!(s.check_updates);
+        assert!(!s.onboarded);
         save_settings(
             &conn,
             Settings {
@@ -106,12 +113,23 @@ mod tests {
                 quotes_enabled: true,
                 quotes_refreshed_at: None,
                 check_updates: false,
+                onboarded: true,
             },
         )
         .unwrap();
         let s = get_settings(&conn).unwrap();
         assert_eq!((s.language.as_str(), s.quotes_enabled), ("de", true));
         assert!(!s.check_updates);
+        assert!(s.onboarded);
+        save_settings(
+            &conn,
+            Settings {
+                onboarded: false,
+                ..s
+            },
+        )
+        .unwrap();
+        assert!(get_settings(&conn).unwrap().onboarded);
         crate::i18n::set_language("en");
     }
 

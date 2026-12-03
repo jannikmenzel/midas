@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Fingerprint, Lock } from "lucide-react";
-import { api } from "../lib/api";
+import { api, errorMessage } from "../lib/api";
 import { t } from "../lib/i18n";
 import { IS_MAC, isTouch, showKeyboard } from "../lib/platform";
-import { Button, cx } from "./ui";
+import { Button, cx, useToast } from "./ui";
+import { useBackClose, useEscape } from "./overlay";
 
 export const PIN_LENGTH = 5;
 
@@ -179,5 +181,85 @@ export function LockScreen({ onUnlock, ready }: { onUnlock: () => void; ready?: 
         </Button>
       )}
     </PinScreen>
+  );
+}
+
+export type PinMode = "set" | "change" | "off";
+
+export function PinFlow({ mode, onClose, onDone }: { mode: PinMode; onClose: () => void; onDone: (enabled: boolean) => void }) {
+  const toast = useToast();
+  const steps = mode === "off" ? (["current"] as const) : mode === "change" ? (["current", "new", "repeat"] as const) : (["new", "repeat"] as const);
+  const [step, setStep] = useState(0);
+  const [values, setValues] = useState({ current: "", new: "", repeat: "" });
+  const [wrong, setWrong] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [cooling, checkCooldown] = usePinCooldown();
+  const key = steps[step];
+  useEscape(true, onClose);
+  useBackClose(true, onClose);
+
+  const save = async (current: string | null, pin: string | null) => {
+    try {
+      const on = await api.setPin(current, pin);
+      window.dispatchEvent(new CustomEvent(PIN_CHANGED, { detail: on }));
+      toast.success(!on ? t("App lock turned off") : mode === "set" ? t("Midas is now protected") : t("Your new PIN is active"));
+      onDone(on);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      setValues({ current: "", new: "", repeat: "" });
+      setStep(0);
+      setBusy(false);
+    }
+  };
+
+  const fail = (field: keyof typeof values) => {
+    setValues((v) => ({ ...v, [field]: "" }));
+    setWrong(true);
+    setBusy(false);
+  };
+
+  const submit = async (next: typeof values) => {
+    setBusy(true);
+    if (key === "current") {
+      const ok = await api.unlock(next.current).catch(() => false);
+      if (!ok) {
+        fail("current");
+        return checkCooldown();
+      }
+      if (mode === "off") return save(next.current, null);
+    }
+    if (key === "repeat") {
+      if (next.repeat !== next.new) return fail("repeat");
+      return save(mode === "change" ? next.current : null, next.new);
+    }
+    setStep(step + 1);
+    setBusy(false);
+  };
+
+  const label = key === "current" ? t("Current PIN") : key === "new" ? t("New PIN") : t("Repeat PIN");
+  const title = mode === "off" ? t("Turn off app lock") : mode === "change" ? t("Change PIN") : t("Set PIN");
+
+  return createPortal(
+    <PinScreen title={title} className="anim-pop fixed inset-0 z-50 bg-bg">
+      <PinInput
+        key={key}
+        label={label}
+        value={values[key]}
+        autoFocus
+        invalid={wrong || (key === "current" && cooling)}
+        disabled={key === "current" && cooling}
+        onChange={(value) => {
+          if (busy) return;
+          const next = { ...values, [key]: value };
+          setValues(next);
+          setWrong(false);
+          if (value.length === PIN_LENGTH) submit(next);
+        }}
+      />
+      <Button className="w-full" onClick={onClose}>
+        {t("Cancel")}
+      </Button>
+    </PinScreen>,
+    document.body,
   );
 }

@@ -73,6 +73,10 @@ pub const ALL: &[Migration] = &[
         sql: include_str!("../migrations/0.7.1.sql"),
         data: None,
     },
+    Migration {
+        sql: include_str!("../migrations/0.8.0.sql"),
+        data: None,
+    },
 ];
 
 #[cfg(test)]
@@ -157,5 +161,23 @@ mod tests {
             .collect::<Result<_, _>>()
             .unwrap();
         assert_eq!(links, vec![("wf-1".to_string(), "depot".to_string())]);
+    }
+
+    #[test]
+    fn databases_with_accounts_count_as_onboarded() {
+        let onboarded = |with_account: bool| {
+            let conn = Connection::open_in_memory().unwrap();
+            for migration in &ALL[..6] {
+                conn.execute_batch(migration.sql).unwrap();
+            }
+            if with_account {
+                conn.execute_batch("INSERT INTO accounts (id, name, kind, created_at) VALUES ('giro', 'Giro', 'checking', '');")
+                    .unwrap();
+            }
+            conn.execute_batch(ALL[6].sql).unwrap();
+            crate::settings::get_settings(&conn).unwrap().onboarded
+        };
+        assert!(onboarded(true));
+        assert!(!onboarded(false));
     }
 }

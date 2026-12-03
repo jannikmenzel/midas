@@ -18,10 +18,10 @@ import { COMPACT_QUERY, IS_MAC, isTouch, keys, useCompact } from "../lib/platfor
 import { usePrivacy } from "../lib/privacy";
 
 import { BottomSheet, useBackClose, useEscape, useFrozen, usePresence } from "./overlay";
-import { Button, cx, IconButton } from "./ui-base";
+import { Button, cx, IconButton, ToolButton } from "./ui-base";
 import { useFloatingPanel } from "./ui-fields";
 
-export { Button, CategoryDot, cx, IconButton, Input } from "./ui-base";
+export { Button, CategoryDot, cx, IconButton, Input, ToolButton } from "./ui-base";
 export { CurrencySelect, DateInput, IbanInput, PickSelect, Select, Textarea, useFloatingPanel, type PickOption } from "./ui-fields";
 export { usePresence, type PresenceState } from "./overlay";
 
@@ -275,16 +275,15 @@ export function PrivacyToggle({ className }: { className?: string }) {
   const [masked, setMasked] = usePrivacy();
   const label = masked ? t("Show amounts") : t("Hide amounts");
   return (
-    <button
-      type="button"
+    <ToolButton
       onClick={() => setMasked(!masked)}
       aria-label={label}
       title={isTouch() ? label : `${label} (${keys("⇧⌘H", "Ctrl+Shift+H")})`}
       aria-pressed={masked}
-      className={cx("inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg/70 hover:bg-hover hover:text-fg touch:size-11 touch:rounded-lg", className)}
+      className={className}
     >
       {masked ? <EyeOff className="size-4 touch:size-5" /> : <Eye className="size-4 touch:size-5" />}
-    </button>
+    </ToolButton>
   );
 }
 

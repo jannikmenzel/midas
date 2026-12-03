@@ -1,22 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Plus, Wand2 } from "lucide-react";
-import { api, errorMessage, type Account, type Category, type CategoryInput, type CategoryKind, type ImportLogEntry, type McpAccess, type McpSetup, type Rule, type RuleInput } from "../lib/api";
+import { api, errorMessage, patchSettings, type Account, type Category, type CategoryInput, type CategoryKind, type ImportLogEntry, type McpAccess, type McpSetup, type Rule, type RuleInput, type Settings } from "../lib/api";
 import { centsToInput, iban, money, parseMoney, relativeTime } from "../lib/format";
 import { useAsync, useQuery } from "../lib/hooks";
 import { IMPORTS_PAGE_SIZE, queries, type Query } from "../lib/queries";
 import { useDesktop } from "../lib/platform";
 import { LANGUAGES, lang, t } from "../lib/i18n";
 import { ACCOUNT_KINDS, categoryName, categoryOptions, DEFAULT_COLOR } from "../lib/labels";
-import { dataChanged, notifyUpdateChecked, useApp, useDataChanged, type Theme } from "../lib/nav";
+import { dataChanged, notifyUpdateChecked, useApp, useDataChanged } from "../lib/nav";
 import { AccountSheet, ColorPicker, type AccountTarget } from "../components/AccountSheet";
 import { DeleteButton } from "../components/DeleteButton";
 import { UpdateNotes, useUpdate } from "../components/Update";
 import { BankAutoToggle } from "../components/BankSync";
 import { SyncCard } from "../components/SyncCard";
+import { ThemePicker } from "../components/ThemePicker";
 import { WealthfolioCard } from "../components/Wealthfolio";
-import { BIOMETRICS, PIN_CHANGED, PIN_LENGTH, PinInput, PinScreen, usePinCooldown } from "../components/LockScreen";
-import { useBackClose, useEscape } from "../components/overlay";
+import { BIOMETRICS, PinFlow, type PinMode } from "../components/LockScreen";
 import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
 
 type Tab = "general" | "accounts" | "categories" | "rules";
@@ -36,22 +36,27 @@ function useData<T>(query: Query<T>) {
   return state;
 }
 
-function General() {
+export function useUpdateSettings() {
   const toast = useToast();
-  const { settings, reloadSettings, theme, setTheme } = useApp();
-  const update = async (patch: Partial<typeof settings>) => {
+  const { reloadSettings } = useApp();
+  return async (patch: Partial<Settings>) => {
     try {
-      await api.saveSettings({ ...settings, ...patch });
+      await patchSettings(patch);
       await reloadSettings();
     } catch (e) {
       toast.error(errorMessage(e));
     }
   };
+}
+
+export function GeneralCard({ onboarding = false }: { onboarding?: boolean }) {
+  const { settings } = useApp();
+  const update = useUpdateSettings();
   return (
-    <div className="flex flex-col gap-4">
-      <Card title={t("General")}>
-        <div className="flex flex-col gap-6 p-4">
-          <Section title={t("Appearance")}>
+    <Card title={t("General")}>
+      <div className="flex flex-col gap-6 p-4">
+        <Section title={t("Appearance")}>
+          {!onboarding && (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Field label={t("Language")}>
                 <Select value={lang()} onChange={(e) => update({ language: e.target.value })}>
@@ -62,27 +67,34 @@ function General() {
                   ))}
                 </Select>
               </Field>
-              <Field label={t("Theme")}>
-                <Select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
-                  <option value="system">{t("Match system")}</option>
-                  <option value="light">{t("Light")}</option>
-                  <option value="dark">{t("Dark")}</option>
-                </Select>
-              </Field>
             </div>
-          </Section>
-          <Section title={t("Price service")}>
-            <Toggle
-              checked={settings.quotes_enabled}
-              onChange={(v) => update({ quotes_enabled: v })}
-              label={t("Fetch prices from Yahoo Finance")}
-              hint={t("Daily prices for your securities, looked up by ISIN and updated on every start")}
-              desktopHint
-            />
-          </Section>
-          <BankAutoToggle />
-        </div>
-      </Card>
+          )}
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-muted">{t("Theme")}</span>
+            <ThemePicker wide={onboarding} />
+          </div>
+        </Section>
+        <Section title={t("Price service")}>
+          <Toggle
+            checked={settings.quotes_enabled}
+            onChange={(v) => update({ quotes_enabled: v })}
+            label={t("Fetch prices from Yahoo Finance")}
+            hint={t("Daily prices for your securities, looked up by ISIN and updated on every start")}
+            desktopHint
+          />
+        </Section>
+        <BankAutoToggle />
+      </div>
+    </Card>
+  );
+}
+
+function General() {
+  const { settings } = useApp();
+  const update = useUpdateSettings();
+  return (
+    <div className="flex flex-col gap-4">
+      <GeneralCard />
       <AppLockCard />
       <UpdatesCard checkUpdates={settings.check_updates} onCheckUpdates={(v) => update({ check_updates: v })} />
       <SyncCard />
@@ -92,87 +104,7 @@ function General() {
   );
 }
 
-type PinMode = "set" | "change" | "off";
-
-function PinFlow({ mode, onClose, onDone }: { mode: PinMode; onClose: () => void; onDone: (enabled: boolean) => void }) {
-  const toast = useToast();
-  const steps = mode === "off" ? (["current"] as const) : mode === "change" ? (["current", "new", "repeat"] as const) : (["new", "repeat"] as const);
-  const [step, setStep] = useState(0);
-  const [values, setValues] = useState({ current: "", new: "", repeat: "" });
-  const [wrong, setWrong] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [cooling, checkCooldown] = usePinCooldown();
-  const key = steps[step];
-  useEscape(true, onClose);
-  useBackClose(true, onClose);
-
-  const save = async (current: string | null, pin: string | null) => {
-    try {
-      const on = await api.setPin(current, pin);
-      window.dispatchEvent(new CustomEvent(PIN_CHANGED, { detail: on }));
-      toast.success(!on ? t("App lock turned off") : mode === "set" ? t("Midas is now protected") : t("Your new PIN is active"));
-      onDone(on);
-    } catch (e) {
-      toast.error(errorMessage(e));
-      setValues({ current: "", new: "", repeat: "" });
-      setStep(0);
-      setBusy(false);
-    }
-  };
-
-  const fail = (field: keyof typeof values) => {
-    setValues((v) => ({ ...v, [field]: "" }));
-    setWrong(true);
-    setBusy(false);
-  };
-
-  const submit = async (next: typeof values) => {
-    setBusy(true);
-    if (key === "current") {
-      const ok = await api.unlock(next.current).catch(() => false);
-      if (!ok) {
-        fail("current");
-        return checkCooldown();
-      }
-      if (mode === "off") return save(next.current, null);
-    }
-    if (key === "repeat") {
-      if (next.repeat !== next.new) return fail("repeat");
-      return save(mode === "change" ? next.current : null, next.new);
-    }
-    setStep(step + 1);
-    setBusy(false);
-  };
-
-  const label = key === "current" ? t("Current PIN") : key === "new" ? t("New PIN") : t("Repeat PIN");
-  const title = mode === "off" ? t("Turn off app lock") : mode === "change" ? t("Change PIN") : t("Set PIN");
-
-  return createPortal(
-    <PinScreen title={title} className="anim-pop fixed inset-0 z-50 bg-bg">
-      <PinInput
-        key={key}
-        label={label}
-        value={values[key]}
-        autoFocus
-        invalid={wrong || (key === "current" && cooling)}
-        disabled={key === "current" && cooling}
-        onChange={(value) => {
-          if (busy) return;
-          const next = { ...values, [key]: value };
-          setValues(next);
-          setWrong(false);
-          if (value.length === PIN_LENGTH) submit(next);
-        }}
-      />
-      <Button className="w-full" onClick={onClose}>
-        {t("Cancel")}
-      </Button>
-    </PinScreen>,
-    document.body,
-  );
-}
-
-function AppLockCard() {
+export function AppLockCard() {
   const toast = useToast();
   const status = useAsync(() => api.pinEnabled(), []);
   const [mode, setMode] = useState<PinMode | null>(null);
@@ -223,7 +155,7 @@ function AppLockCard() {
   );
 }
 
-function UpdatesCard({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; onCheckUpdates: (v: boolean) => void }) {
+export function UpdatesCard({ checkUpdates, onCheckUpdates }: { checkUpdates: boolean; onCheckUpdates: (v: boolean) => void }) {
   const toast = useToast();
   const state = useUpdate();
   const [checking, setChecking] = useState(false);
