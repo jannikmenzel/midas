@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
 ### Added
 
 - A setup on first start: pick what you have, create the accounts, connect your bank over FinTS and depots through Wealthfolio, choose theme, PIN and prices
@@ -14,9 +16,12 @@ All notable changes to this project are documented in this file. The format is b
 - The account kind "Crypto wallet" is now just called "Crypto"
 - The theme is picked with small previews in the settings instead of a dropdown
 - The Wealthfolio key field lists the needed permissions without "Needs" in front
+- On phones the benchmark picker sits full width below the chart
 
 ### Fixed
 
+- PayPal top-ups and income you already decided on are no longer linked as refunds
+- Dates and footer buttons in the review stay inside the card on phones
 - Settings changed in quick succession no longer undo each other
 - The dialog asking to approve a bank fetch in the banking app no longer flickers while Midas waits
 
