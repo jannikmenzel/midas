@@ -18,6 +18,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - Settings changed in quick succession no longer undo each other
+- The dialog asking to approve a bank fetch in the banking app no longer flickers while Midas waits
 
 ## [0.7.1] - 2026-12-02
 

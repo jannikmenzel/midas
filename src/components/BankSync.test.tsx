@@ -88,6 +88,41 @@ describe("BankSyncHost", () => {
     vi.useRealTimers();
   });
 
+  it("keeps the approval dialog open while it asks the bank again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const waiting = { challenge: "Auftrag in der App freigeben", decoupled: true, wait_ms: 1000, ask_before_poll: false, rejected: null };
+    let answer: (s: SyncStep) => void = () => {};
+    mock.bankSync.mockResolvedValueOnce(step({ run: "r5", tan: waiting }));
+    mock.bankSyncPoll.mockImplementationOnce(() => new Promise<SyncStep>((resolve) => (answer = resolve)));
+    show();
+    act(() => requestBankSync(connection));
+    const dialog = await screen.findByRole("dialog");
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    await waitFor(() => expect(mock.bankSyncPoll).toHaveBeenCalledWith("r5"));
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    await act(async () => answer(step({ run: "r5", tan: waiting })));
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(screen.getByText("Auftrag in der App freigeben")).toBeTruthy();
+    vi.useRealTimers();
+  });
+
+  it("ignores a late answer after the approval was cancelled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer: (s: SyncStep) => void = () => {};
+    mock.bankSync.mockResolvedValueOnce(step({ run: "r6", tan: { challenge: "", decoupled: true, wait_ms: 1000, ask_before_poll: false, rejected: null } }));
+    mock.bankSyncPoll.mockImplementationOnce(() => new Promise<SyncStep>((resolve) => (answer = resolve)));
+    show();
+    act(() => requestBankSync(connection));
+    await screen.findByRole("dialog");
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    await waitFor(() => expect(mock.bankSyncPoll).toHaveBeenCalledWith("r6"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => answer(step({ accounts: [{ account_id: "giro", account_name: "Girokonto", imported: 2, duplicates: 0, other_currency: 0, balance: null, new_ids: ["x"] }] })));
+    expect(screen.queryByText("Beispielbank: 2 new bookings")).toBeNull();
+    expect(mock.bankSyncCancel).toHaveBeenCalledWith("r6");
+    vi.useRealTimers();
+  });
+
   it("silently completes a manual fetch with no new bookings", async () => {
     mock.bankSync.mockResolvedValueOnce(
       step({

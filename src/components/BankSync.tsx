@@ -96,7 +96,9 @@ export function BankSyncHost() {
   const [pin, setPin] = useState("");
   const [remember, setRemember] = useState(false);
   const [tan, setTan] = useState("");
+  const [checking, setChecking] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  const turn = useRef(0);
   const current = queue[0];
   const background = Boolean(current?.auto);
 
@@ -111,8 +113,10 @@ export function BankSyncHost() {
 
   const next = () => {
     clearTimeout(timer.current);
+    turn.current += 1;
     setPin("");
     setTan("");
+    setChecking(false);
     setPhase({ kind: "idle" });
     setQueue((q) => q.slice(1));
   };
@@ -130,7 +134,7 @@ export function BankSyncHost() {
       }
       setTan("");
       setPhase({ kind: "tan", run, step });
-      if (polling) timer.current = setTimeout(() => call(() => api.bankSyncPoll(run)), Math.max(1000, step.tan.wait_ms));
+      if (polling) timer.current = setTimeout(() => call(() => api.bankSyncPoll(run), true), Math.max(1000, step.tan.wait_ms));
       return;
     }
     dataChanged();
@@ -141,11 +145,16 @@ export function BankSyncHost() {
     next();
   };
 
-  const call = async (request: () => Promise<SyncStep>) => {
-    if (!background) setPhase({ kind: "busy" });
+  const call = async (request: () => Promise<SyncStep>, keepOpen = false) => {
+    const mine = turn.current;
+    if (!background && !keepOpen) setPhase({ kind: "busy" });
     try {
-      handle(await request());
+      const step = await request();
+      if (turn.current !== mine) return;
+      setChecking(false);
+      handle(step);
     } catch (e) {
+      if (turn.current !== mine) return;
       toast.error(background ? `${current?.connection.name}: ${errorMessage(e)}` : errorMessage(e));
       dataChanged();
       next();
@@ -201,7 +210,14 @@ export function BankSyncHost() {
     ) : tanPrompt && run && tanPrompt.ask_before_poll ? (
       <>
         <Button onClick={cancel}>{t("Cancel")}</Button>
-        <Button variant="primary" onClick={() => call(() => api.bankSyncPoll(run))}>
+        <Button
+          variant="primary"
+          loading={checking}
+          onClick={() => {
+            setChecking(true);
+            call(() => api.bankSyncPoll(run), true);
+          }}
+        >
           {t("Approved")}
         </Button>
       </>
