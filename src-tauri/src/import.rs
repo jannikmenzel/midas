@@ -449,6 +449,9 @@ pub fn ingest_synced(
     source: &str,
     mut parsed: Parsed,
 ) -> AppResult<ImportResult> {
+    let all = parsed.rows.len();
+    parsed.rows.retain(|r| r.amount_cents != 0);
+    parsed.skipped += all - parsed.rows.len();
     let known = known_by_amount(conn, account_id, &parsed.rows)?;
     let before = parsed.rows.len();
     parsed.rows = parsed
@@ -1732,5 +1735,30 @@ mod regression {
             )
             .unwrap();
         assert_eq!(logged, 1);
+    }
+
+    #[test]
+    fn synced_bookings_without_an_amount_are_left_out() {
+        let conn = open_in_memory();
+        crate::transactions::tests::account(&conn, "giro");
+        let done = ingest_synced(
+            &conn,
+            "giro",
+            "remote",
+            parsed(vec![
+                synced_row("2026-11-30", 0, "Entgeltabrechnung"),
+                synced_row("2026-11-30", -500, "Kiosk"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!((done.imported, done.skipped), (1, 1));
+        let zero: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM transactions WHERE amount_cents = 0",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(zero, 0);
     }
 }
