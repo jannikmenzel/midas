@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-03
+
+### Fixed
+
+- Bank sync no longer imports bookings of 0.00 €, like fee statements or notices from the bank
+
 ## [0.8.0] - 2026-12-03
 
 ### Added

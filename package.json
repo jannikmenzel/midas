@@ -1,7 +1,7 @@
 {
   "name": "midas",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Local personal finance for phone and desktop",
   "author": "Jannik Menzel",
   "homepage": "https://github.com/jannikmenzel/midas#readme",
