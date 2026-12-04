@@ -106,6 +106,29 @@ describe("BankSyncHost", () => {
     vi.useRealTimers();
   });
 
+  it("waits with the poll until the app is in the foreground again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let visibility = "hidden";
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+    mock.bankSync.mockResolvedValueOnce(step({ run: "r7", tan: { challenge: "", decoupled: true, wait_ms: 1000, ask_before_poll: false, rejected: null } }));
+    mock.bankSyncPoll.mockResolvedValueOnce(step({ accounts: [] }));
+    show();
+    act(() => requestBankSync(connection));
+    await screen.findByRole("dialog");
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(mock.bankSyncPoll).not.toHaveBeenCalled();
+    visibility = "visible";
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(mock.bankSyncPoll).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    await waitFor(() => expect(mock.bankSyncPoll).toHaveBeenCalledWith("r7"));
+    delete (document as { visibilityState?: string }).visibilityState;
+    vi.useRealTimers();
+  });
+
   it("ignores a late answer after the approval was cancelled", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let answer: (s: SyncStep) => void = () => {};

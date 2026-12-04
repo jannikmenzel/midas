@@ -12,6 +12,7 @@ import { Button, Dialog, ErrorNote, Field, IconButton, Input, Section, Toggle, u
 
 const REQUEST = "bank-sync";
 const AUTO_KEY = "bank-auto";
+const SETTLE_MS = 1500;
 
 export function requestBankSync(connection: BankConnection, auto = false) {
   window.dispatchEvent(new CustomEvent(REQUEST, { detail: { connection, auto } }));
@@ -99,6 +100,8 @@ export function BankSyncHost() {
   const [checking, setChecking] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const turn = useRef(0);
+  const held = useRef<(() => void) | null>(null);
+  const shownAt = useRef(0);
   const current = queue[0];
   const background = Boolean(current?.auto);
 
@@ -111,8 +114,33 @@ export function BankSyncHost() {
     return () => window.removeEventListener(REQUEST, onRequest);
   }, []);
 
+  const later = (poll: () => void, ms: number) => {
+    timer.current = setTimeout(() => {
+      if (document.visibilityState === "hidden") {
+        held.current = poll;
+        return;
+      }
+      const rest = shownAt.current + SETTLE_MS - Date.now();
+      if (rest > 0) return later(poll, rest);
+      poll();
+    }, ms);
+  };
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") return;
+      shownAt.current = Date.now();
+      const poll = held.current;
+      held.current = null;
+      if (poll) later(poll, SETTLE_MS);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
   const next = () => {
     clearTimeout(timer.current);
+    held.current = null;
     turn.current += 1;
     setPin("");
     setTan("");
@@ -134,7 +162,7 @@ export function BankSyncHost() {
       }
       setTan("");
       setPhase({ kind: "tan", run, step });
-      if (polling) timer.current = setTimeout(() => call(() => api.bankSyncPoll(run), true), Math.max(1000, step.tan.wait_ms));
+      if (polling) later(() => call(() => api.bankSyncPoll(run), true), Math.max(1000, step.tan.wait_ms));
       return;
     }
     dataChanged();
