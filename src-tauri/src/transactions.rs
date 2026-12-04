@@ -40,6 +40,7 @@ pub struct Transaction {
     pub status: String,
     pub source: String,
     pub imported: bool,
+    pub mirror: bool,
     pub learned: usize,
     pub renamed: usize,
 }
@@ -47,7 +48,7 @@ pub struct Transaction {
 const SELECT: &str = "SELECT t.id, t.account_id, a.name, a.color, t.date, t.value_date, t.amount_cents, t.currency, t.counterparty,
         t.counterparty_iban, t.purpose, t.note, t.category_id, c.name, c.color, COALESCE(c.builtin, 0), c.kind, t.contract_id, k.name,
         t.transfer_peer_id, p.account_id, pa.name, t.status, t.source, t.category_source, t.rule_id, r.name, t.name, t.refund_peer_id,
-        t.category_locked, t.contract_locked, t.source <> 'manual' OR coalesce(p.source, 'manual') <> 'manual'
+        t.category_locked, t.contract_locked, t.source <> 'manual', t.mirror
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
@@ -90,6 +91,7 @@ fn row(r: &Row) -> rusqlite::Result<Transaction> {
         rule_name: r.get(26)?,
         name: r.get(27)?,
         imported: r.get(31)?,
+        mirror: r.get(32)?,
         learned: 0,
         renamed: 0,
     })
@@ -277,11 +279,9 @@ struct Raw {
 fn stored(conn: &Connection, id: &str) -> AppResult<Option<Stored>> {
     Ok(conn
         .query_row(
-            "SELECT t.category_id, t.category_locked, t.contract_id, t.name,
-                 t.source <> 'manual' OR coalesce(p.source, 'manual') <> 'manual',
+            "SELECT t.category_id, t.category_locked, t.contract_id, t.name, t.source <> 'manual',
                  t.account_id, t.date, t.value_date, t.amount_cents, t.counterparty, t.counterparty_iban, t.purpose
-             FROM transactions t LEFT JOIN transactions p ON p.id = t.transfer_peer_id
-             WHERE t.id = ?1",
+             FROM transactions t WHERE t.id = ?1",
             params![id],
             |r| {
                 Ok(Stored {
@@ -484,78 +484,76 @@ pub fn save_transaction(conn: &Connection, input: TransactionInput) -> AppResult
 }
 
 fn sync_peer(conn: &Connection, id: &str, transfer_account: Option<&str>) -> AppResult<()> {
-    let peer: Option<String> = conn.query_row(
-        "SELECT transfer_peer_id FROM transactions WHERE id = ?1",
+    let (peer, own_mirror): (Option<String>, bool) = conn.query_row(
+        "SELECT transfer_peer_id, mirror FROM transactions WHERE id = ?1",
         params![id],
-        |r| r.get(0),
+        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let peer = match peer {
-        Some(peer) => {
-            let (manual, there): (bool, String) = conn.query_row(
-                "SELECT source = 'manual', account_id FROM transactions WHERE id = ?1",
-                params![peer],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            if manual || transfer_account == Some(there.as_str()) {
-                Some((peer, manual))
-            } else {
-                release(conn, id, &peer)?;
-                None
+    if let Some(peer) = peer {
+        let (peer_mirror, peer_manual, there): (bool, bool, String) = conn.query_row(
+            "SELECT mirror, source = 'manual', account_id FROM transactions WHERE id = ?1",
+            params![peer],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let follows = peer_mirror || (own_mirror && peer_manual);
+        match transfer_account {
+            None if peer_mirror => {
+                conn.execute(
+                    "UPDATE transactions SET transfer_peer_id = NULL WHERE id = ?1",
+                    params![id],
+                )?;
+                conn.execute("DELETE FROM transactions WHERE id = ?1", params![peer])?;
+                return Ok(());
             }
+            Some(account) if follows => {
+                let currency = currency_of(conn, account)?;
+                conn.execute(
+                    "UPDATE transactions SET account_id = ?2, currency = ?3, date = s.date, value_date = s.value_date, amount_cents = -s.amount_cents,
+                         status = s.status, category_id = s.category_id, category_locked = 1, note = s.note, counterparty = s.counterparty,
+                         purpose = s.purpose, updated_at = s.updated_at
+                     FROM (SELECT * FROM transactions WHERE id = ?4) AS s
+                     WHERE transactions.id = ?1",
+                    params![peer, account, currency, id],
+                )?;
+                return Ok(());
+            }
+            Some(account) if account == there => return Ok(()),
+            _ => release(conn, id, &peer)?,
         }
-        None => None,
-    };
-    match (peer, transfer_account) {
-        (Some((peer, true)), None) => {
-            conn.execute(
-                "UPDATE transactions SET transfer_peer_id = NULL WHERE id = ?1",
-                params![id],
-            )?;
-            conn.execute("DELETE FROM transactions WHERE id = ?1", params![peer])?;
-        }
-        (Some((_, false)), _) => {}
-        (Some((peer, true)), Some(account)) => {
-            let currency = currency_of(conn, account)?;
-            conn.execute(
-                "UPDATE transactions SET account_id = ?2, currency = ?3, date = s.date, value_date = s.value_date, amount_cents = -s.amount_cents,
-                     status = s.status, category_id = s.category_id, category_locked = 1, note = s.note, counterparty = s.counterparty,
-                     purpose = s.purpose, updated_at = s.updated_at
-                 FROM (SELECT * FROM transactions WHERE id = ?4) AS s
-                 WHERE transactions.id = ?1",
-                params![peer, account, currency, id],
-            )?;
-        }
-        (None, Some(account)) => {
-            let currency = currency_of(conn, account)?;
-            let peer = new_id();
-            conn.execute(
-                "INSERT INTO transactions (id, account_id, date, value_date, amount_cents, currency, counterparty, purpose, note, category_id,
-                     category_locked, status, source, transfer_peer_id, created_at, updated_at)
-                 SELECT ?1, ?2, date, value_date, -amount_cents, ?3, counterparty, purpose, note, category_id, 1, status, 'manual', id, created_at, updated_at
-                 FROM transactions WHERE id = ?4",
-                params![peer, account, currency, id],
-            )?;
-            conn.execute(
-                "UPDATE transactions SET transfer_peer_id = ?2 WHERE id = ?1",
-                params![id, peer],
-            )?;
-        }
-        (None, None) => {}
+    }
+    if let Some(account) = transfer_account {
+        let currency = currency_of(conn, account)?;
+        let peer = new_id();
+        conn.execute(
+            "INSERT INTO transactions (id, account_id, date, value_date, amount_cents, currency, counterparty, purpose, note, category_id,
+                 category_locked, status, source, transfer_peer_id, mirror, created_at, updated_at)
+             SELECT ?1, ?2, date, value_date, -amount_cents, ?3, counterparty, purpose, note, category_id, 1, status, 'manual', id, 1, created_at, updated_at
+             FROM transactions WHERE id = ?4",
+            params![peer, account, currency, id],
+        )?;
+        conn.execute(
+            "UPDATE transactions SET transfer_peer_id = ?2 WHERE id = ?1",
+            params![id, peer],
+        )?;
     }
     Ok(())
 }
 
-fn release(conn: &Connection, id: &str, peer: &str) -> AppResult<()> {
+pub(crate) fn release(conn: &Connection, id: &str, peer: &str) -> AppResult<()> {
     conn.execute(
-        "UPDATE transactions SET transfer_peer_id = NULL WHERE id IN (?1, ?2)",
+        "UPDATE transactions SET transfer_peer_id = NULL, mirror = 0 WHERE id IN (?1, ?2)",
         params![id, peer],
     )?;
+    uncategorize_transfer(conn, peer)
+}
+
+pub(crate) fn uncategorize_transfer(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute(
         "UPDATE transactions SET category_id = NULL, category_locked = 0, category_source = NULL
          WHERE id = ?1 AND category_id = 'transfer'",
-        params![peer],
+        params![id],
     )?;
-    crate::rules::apply_to(conn, &[peer.to_string()])?;
+    crate::rules::apply_to(conn, &[id.to_string()])?;
     Ok(())
 }
 
@@ -580,25 +578,42 @@ pub fn reset_transaction(conn: &Connection, id: String) -> AppResult<()> {
     Ok(())
 }
 
-pub fn delete_transactions(conn: &Connection, ids: Vec<String>) -> AppResult<usize> {
+#[derive(Debug, Default, Serialize, PartialEq)]
+pub struct Deleted {
+    pub deleted: Vec<String>,
+    pub peers_deleted: Vec<String>,
+    pub peers_unlinked: Vec<String>,
+}
+
+pub fn delete_transactions(conn: &Connection, ids: Vec<String>) -> AppResult<Deleted> {
     let tx = conn.unchecked_transaction()?;
-    let mut n = 0;
+    let mut out = Deleted::default();
     for id in &ids {
-        let peer: Option<String> = tx
+        let peer: Option<(String, bool)> = tx
             .query_row(
-                "SELECT transfer_peer_id FROM transactions WHERE id = ?1",
+                "SELECT p.id, p.mirror FROM transactions t JOIN transactions p ON p.id = t.transfer_peer_id WHERE t.id = ?1",
                 params![id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .optional()?
-            .flatten();
-        n += tx.execute("DELETE FROM transactions WHERE id = ?1", params![id])?;
-        if let Some(peer) = peer {
-            n += tx.execute("DELETE FROM transactions WHERE id = ?1", params![peer])?;
+            .optional()?;
+        match peer {
+            Some((peer, true)) => {
+                let gone = tx.execute("DELETE FROM transactions WHERE id = ?1", params![peer])?;
+                out.peers_deleted.extend((gone > 0).then_some(peer));
+            }
+            Some((peer, false)) => {
+                release(&tx, id, &peer)?;
+                out.peers_unlinked.push(peer);
+            }
+            None => {}
+        }
+        if tx.execute("DELETE FROM transactions WHERE id = ?1", params![id])? > 0 {
+            out.deleted.push(id.clone());
         }
     }
+    out.peers_unlinked.retain(|p| !out.deleted.contains(p));
     tx.commit()?;
-    Ok(n)
+    Ok(out)
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -1217,7 +1232,70 @@ pub mod tests {
             (60000, "2026-03-05")
         );
 
-        assert_eq!(delete_transactions(&conn, vec![saved.id]).unwrap(), 2);
+        let deleted = delete_transactions(&conn, vec![saved.id.clone()]).unwrap();
+        assert_eq!(deleted.deleted, [saved.id]);
+        assert_eq!(deleted.peers_deleted, [peer.id]);
+        assert!(deleted.peers_unlinked.is_empty());
+    }
+
+    fn bank_transfer(conn: &Connection) -> (Transaction, Transaction) {
+        account(conn, "giro");
+        account(conn, "tagesgeld");
+        let out = imported(conn, input("giro", "2026-03-01", -50000, "Tagesgeld"));
+        let mut linked = edit(&out);
+        linked.transfer_account_id = Some("tagesgeld".into());
+        let out = save_transaction(conn, linked).unwrap();
+        let mirror = get_transaction(conn, out.transfer_peer_id.clone().unwrap()).unwrap();
+        (out, mirror)
+    }
+
+    #[test]
+    fn a_created_opposite_booking_is_not_locked() {
+        let conn = open_in_memory();
+        let (out, mirror) = bank_transfer(&conn);
+        assert!(out.imported);
+        assert!(mirror.mirror && !mirror.imported);
+        let mut changed = edit(&mirror);
+        changed.purpose = Some("Sparen März".into());
+        let saved = save_transaction(&conn, changed).unwrap();
+        assert_eq!(saved.purpose.as_deref(), Some("Sparen März"));
+        assert_eq!(saved.transfer_peer_id.as_deref(), Some(out.id.as_str()));
+    }
+
+    #[test]
+    fn deleting_keeps_a_real_booking_on_the_other_side() {
+        let conn = open_in_memory();
+        let (out, mirror) = bank_transfer(&conn);
+        let deleted = delete_transactions(&conn, vec![mirror.id.clone()]).unwrap();
+        assert_eq!(deleted.deleted, [mirror.id]);
+        assert_eq!(deleted.peers_unlinked, std::slice::from_ref(&out.id));
+        let out = get_transaction(&conn, out.id).unwrap();
+        assert_eq!(out.transfer_peer_id, None);
+        assert_ne!(out.category_id.as_deref(), Some("transfer"));
+    }
+
+    #[test]
+    fn unsetting_the_transfer_on_a_created_booking_keeps_the_bank_booking() {
+        let conn = open_in_memory();
+        let (out, mirror) = bank_transfer(&conn);
+        let mut plain = edit(&mirror);
+        plain.transfer_account_id = None;
+        plain.category_id = None;
+        let plain = save_transaction(&conn, plain).unwrap();
+        assert!(!plain.mirror);
+        let out = get_transaction(&conn, out.id).unwrap();
+        assert_eq!(out.transfer_peer_id, None);
+        assert_eq!(out.amount_cents, -50000);
+    }
+
+    #[test]
+    fn deleting_both_sides_of_a_linked_pair_deletes_each_once() {
+        let conn = open_in_memory();
+        let (out, mirror) = bank_transfer(&conn);
+        let deleted = delete_transactions(&conn, vec![out.id.clone(), mirror.id.clone()]).unwrap();
+        assert_eq!(deleted.deleted, [out.id]);
+        assert_eq!(deleted.peers_deleted, [mirror.id]);
+        assert!(deleted.peers_unlinked.is_empty());
     }
 
     #[test]

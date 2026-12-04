@@ -152,6 +152,7 @@ export interface Transaction {
   status: "booked" | "pending";
   source: string;
   imported: boolean;
+  mirror: boolean;
   learned: number;
   renamed: number;
 }
@@ -270,6 +271,8 @@ export interface RuleInput {
   set_name: string | null;
   set_category_id: string | null;
 }
+
+export type Deleted = { deleted: string[]; peers_deleted: string[]; peers_unlinked: string[] };
 
 export type CsvMapping = {
   delimiter: string;
@@ -778,7 +781,7 @@ export const api = {
   saveTransaction: (input: TransactionInput) => invoke<Transaction>("save_transaction", { input }),
   resetTransaction: (id: string) => invoke<void>("reset_transaction", { id }),
   resetTransactions: (ids: string[]) => invoke<number>("reset_transactions", { ids }),
-  deleteTransactions: (ids: string[]) => invoke<number>("delete_transactions", { ids }),
+  deleteTransactions: (ids: string[]) => invoke<Deleted>("delete_transactions", { ids }),
   bulkEdit: (edit: BulkEdit) => invoke<number>("bulk_edit", { edit }),
   spendingByCategory: (from: string, to: string) => invoke<CategorySpend[]>("spending_by_category", { from, to }),
   cashflow: (from: string, to: string) => invoke<MonthFlow[]>("cashflow", { from, to }),
@@ -808,6 +811,9 @@ export const api = {
   reviewDecide: (decision: ReviewDecision) => invoke<number>("review_decide", { decision }),
   linkRefunds: (first: string, second: string) => invoke<void>("link_refunds", { first, second }),
   unlinkRefund: (id: string) => invoke<void>("unlink_refund", { id }),
+  transferCandidates: (id: string) => invoke<Transaction[]>("transfer_candidates", { id }),
+  linkTransfers: (first: string, second: string) => invoke<void>("link_transfers", { first, second }),
+  unlinkTransfer: (id: string) => invoke<void>("unlink_transfer", { id }),
 
   listContracts: () => invoke<Contract[]>("list_contracts"),
   saveContract: (input: ContractInput) => invoke<string>("save_contract", { input }),

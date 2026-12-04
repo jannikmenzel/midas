@@ -119,6 +119,8 @@ export function TransactionSheet({
   const [base, setBase] = useState<Transaction | null>(null);
   const [peer, setPeer] = useState<Transaction | null>(null);
   const [candidates, setCandidates] = useState<Transaction[]>([]);
+  const [transferPeer, setTransferPeer] = useState<Transaction | null>(null);
+  const [transferCandidates, setTransferCandidates] = useState<Transaction[]>([]);
   const [form, setForm] = useState<Form>(blank(""));
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [names, setNames] = useState<string[]>([]);
@@ -132,15 +134,19 @@ export function TransactionSheet({
   const show = async (tx: Transaction) => {
     const id = ++loads.current;
     const refund = tx.amount_cents > 0;
-    const [linked, page] = await Promise.all([
+    const [linked, page, other, others] = await Promise.all([
       tx.refund_peer_id ? api.getTransaction(tx.refund_peer_id) : Promise.resolve(null),
       api.listTransactions({ kinds: [refund ? "out" : "in"], account_ids: [tx.account_id], ...(refund ? { to: tx.date } : { from: tx.date }), limit: 1000 }),
+      tx.transfer_peer_id ? api.getTransaction(tx.transfer_peer_id) : Promise.resolve(null),
+      tx.transfer_peer_id || tx.refund_peer_id ? Promise.resolve([]) : api.transferCandidates(tx.id),
     ]);
     if (id !== loads.current) return;
     const size = Math.abs(tx.amount_cents);
     setBase(tx);
     setForm(fromTransaction(tx));
     setPeer(linked);
+    setTransferPeer(other);
+    setTransferCandidates(others);
     setCandidates(
       page.items.filter(
         (i) => i.id !== tx.id && !i.refund_peer_id && i.currency === tx.currency && (refund ? Math.abs(i.amount_cents) >= size : Math.abs(i.amount_cents) <= size),
@@ -158,6 +164,8 @@ export function TransactionSheet({
       setBase(null);
       setPeer(null);
       setCandidates([]);
+      setTransferPeer(null);
+      setTransferCandidates([]);
       setForm({
         ...blank(target.account_id ?? usable[0]?.id ?? ""),
         ...(target.amount_cents ? { kind: target.amount_cents < 0 ? "expense" : "income", amount: centsToInput(Math.abs(target.amount_cents)) } : {}),
@@ -167,7 +175,7 @@ export function TransactionSheet({
       });
       return;
     }
-    const peerFirst = target.transfer_peer_id && target.source === "manual" && (target.imported || target.amount_cents > 0);
+    const peerFirst = target.transfer_peer_id && target.mirror;
     const start = peerFirst ? reload(target.transfer_peer_id!) : show(target);
     start.catch((e) => toast.error(errorMessage(e)));
   }, [target]);
@@ -188,6 +196,8 @@ export function TransactionSheet({
   };
   const linkRefund = (id: string) => base && act(api.linkRefunds(base.id, id), t("Refund linked"));
   const unlinkRefund = () => base && act(api.unlinkRefund(base.id), t("Refund unlinked"));
+  const linkTransfer = (id: string) => base && act(api.linkTransfers(base.id, id), t("Transfer linked"));
+  const unlinkTransfer = () => base && act(api.unlinkTransfer(base.id), t("Transfer unlinked"));
   const reset = () => base && act(api.resetTransaction(base.id), t("Reset to import state"));
 
   const save = async () => {
@@ -322,6 +332,39 @@ export function TransactionSheet({
         <Field label={t("Category")}>
           <PickSelect value={form.category_id} onChange={(v) => set("category_id", v)} options={categoryOptions(categories, [...kinds], t("Uncategorized"))} />
         </Field>
+        {base && transferPeer && !transferPeer.mirror && (
+          <div className="flex flex-col gap-1">
+            <span className="text-xs font-medium text-muted">{t("Linked transfer")}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-line px-3 py-2 text-left text-body hover:bg-subtle"
+                onClick={() => show(transferPeer).catch((e) => toast.error(errorMessage(e)))}
+              >
+                <span className="min-w-0 flex-1 truncate">{`${date(transferPeer.date)} - ${transferPeer.account_name}`}</span>
+                <Amount cents={transferPeer.amount_cents} currency={transferPeer.currency} className="shrink-0 text-muted" />
+              </button>
+              <IconButton label={t("Unlink transfer")} onClick={unlinkTransfer}>
+                <Unlink className="size-4" />
+              </IconButton>
+            </div>
+          </div>
+        )}
+        {base && !base.transfer_peer_id && transferCandidates.length > 0 && (
+          <PickSelect
+            aria-label={t("Link existing booking…")}
+            value=""
+            placeholder={t("Link existing booking…")}
+            options={transferCandidates.map((c) => ({
+              value: c.id,
+              label: c.name ?? c.counterparty ?? c.purpose ?? t("Transaction"),
+              description: `${c.account_name} · ${date(c.date)}`,
+              trailing: money(c.amount_cents, c.currency, { sign: true }),
+              color: c.account_color,
+            }))}
+            onChange={linkTransfer}
+          />
+        )}
         {base && !base.transfer_peer_id && (
           <div className="flex flex-col gap-1">
             <span className="text-xs font-medium text-muted">{t("Linked refund")}</span>

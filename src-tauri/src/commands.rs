@@ -19,7 +19,7 @@ use crate::review::{ReviewCard, ReviewDecision};
 use crate::rules::{Rule, RuleInput};
 use crate::settings::{McpAccess, Settings};
 use crate::transactions::{
-    BulkEdit, CategoryFlow, CategorySpend, CounterpartyFlow, MonthFlow, Transaction,
+    BulkEdit, CategoryFlow, CategorySpend, CounterpartyFlow, Deleted, MonthFlow, Transaction,
     TransactionFilter, TransactionInput, TransactionPage,
 };
 
@@ -183,10 +183,10 @@ commands! {
 
     read transactions::list_transactions(filter: TransactionFilter) -> TransactionPage, "Lists transactions, newest first, with income and expense totals for the whole filter. Every filter field is optional. search matches counterparty, purpose, note and IBAN. from and to are dates. kinds is a subset of in, out and transfer. limit defaults to 100, at most 1000; use offset to page.";
     read transactions::get_transaction(id: String) -> Transaction, "Returns one transaction.";
-    write transactions::save_transaction(input: TransactionInput) -> Transaction, "Creates a transaction (without id) or updates it (with id). amount_cents is negative for money going out. status is booked or pending. transfer_account_id books it as a transfer to another own account. A new name becomes a rule for that recipient. Bank data of imported transactions (account, dates, amount, recipient, IBAN, purpose) cannot change.";
+    write transactions::save_transaction(input: TransactionInput) -> Transaction, "Creates a transaction (without id) or updates it (with id). amount_cents is negative for money going out. status is booked or pending. transfer_account_id books it as a transfer to another own account: without a linked booking yet, Midas creates the opposite booking in that account. To link two existing bookings use link_transfers. Setting transfer_account_id to null deletes the opposite booking only if Midas created it, a real booking is only unlinked. A new name becomes a rule for that recipient. Bank data of bookings imported from a bank or file (account, dates, amount, recipient, IBAN, purpose) cannot change.";
     write transactions::reset_transaction(id: String) -> (), "Clears manual category and contract locks on one transaction and reruns detection as if it had just been imported.";
     write transactions::reset_transactions(ids: Vec<String>) -> usize, "Clears manual category and contract locks on several transactions and reruns detection.";
-    delete transactions::delete_transactions(ids: Vec<String>) -> usize, "Deletes transactions by id and returns how many were deleted.";
+    delete transactions::delete_transactions(ids: Vec<String>) -> Deleted, "Deletes transactions by id. A linked transfer booking that Midas created is deleted too, a real booking on the other side is only unlinked and gets its normal category back. Returns the deleted ids, the ids of opposite bookings deleted with them and the ids that were only unlinked.";
     write transactions::bulk_edit(edit: BulkEdit) -> usize, "Changes many transactions at once. set_category and set_contract choose which field to change, and a null id clears it. Returns the number of changed transactions.";
     read transactions::spending_by_category(from: String, to: String) -> Vec<CategorySpend>, "Expenses per category between two dates, both included.";
     read transactions::cashflow(from: String, to: String) -> Vec<MonthFlow>, "Income and expenses per month between two dates. Transfers between own accounts are left out.";
@@ -202,6 +202,9 @@ commands! {
     read review::review_queue() -> Vec<ReviewCard>, "Lists bookings Midas is unsure about, grouped by merchant and direction, with the suggested category, up to three suggestions and a few samples. Heaviest groups first.";
     read review::review_count() -> usize, "Counts the review cards, the groups of bookings Midas is unsure about.";
     write review::review_decide(decision: ReviewDecision) -> usize, "Decides one review card: name is the card's pattern, direction and purpose come from the card, new_name renames the merchant, category_id sets its category, ids are the card's ids. Creates or updates a rule that also applies to future bookings, except for bookings without a name.";
+    read transfers::transfer_candidates(id: String) -> Vec<Transaction>, "Lists existing bookings that could be the other side of a transfer: another account, the same amount with the opposite sign, at most 3 days apart and not linked yet. Bookings that name the other account's IBAN come first.";
+    write transfers::link_transfers(first: String, second: String) -> (), "Links two existing bookings as a transfer between own accounts without creating a new booking. They must be in different accounts, have the same amount with opposite signs and not be linked yet. Both get a transfer category.";
+    write transfers::unlink_transfer(id: String) -> (), "Removes the transfer link of a booking and its other side without deleting either. Both get their normal category back.";
     write refunds::relink_refunds() -> usize, "Links refunds that are not linked yet to a matching payment, including bookings created outside an import. Returns the number of new links.";
     write refunds::link_refunds(first: String, second: String) -> (), "Links one income and one expense as a refund pair by id, replacing their previous refund links. Either id may come first.";
     write refunds::unlink_refund(id: String) -> (), "Removes the refund link of a booking and its paired booking.";

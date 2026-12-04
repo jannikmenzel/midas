@@ -77,6 +77,10 @@ pub const ALL: &[Migration] = &[
         sql: include_str!("../migrations/0.8.0.sql"),
         data: None,
     },
+    Migration {
+        sql: include_str!("../migrations/0.8.2.sql"),
+        data: None,
+    },
 ];
 
 #[cfg(test)]

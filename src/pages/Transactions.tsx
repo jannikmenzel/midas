@@ -192,7 +192,7 @@ function BulkBar({ ids, allIds, categories, contracts, resettableIds, onSelectAl
   const resetIds = ids.filter((id) => resettableIds.has(id));
   const reset = () => run(api.resetTransactions(resetIds), (n) => (n === 1 ? t("1 transaction reset") : t("{n} transactions reset", { n })));
   const remove = async () => {
-    if (await run(api.deleteTransactions(ids), (n) => (n === 1 ? t("1 transaction deleted") : t("{n} transactions deleted", { n })))) onDone();
+    if (await run(api.deleteTransactions(ids).then((d) => d.deleted.length), (n) => (n === 1 ? t("1 transaction deleted") : t("{n} transactions deleted", { n })))) onDone();
   };
   const setCategory = (v: string) => {
     const id = v === NONE ? null : v;

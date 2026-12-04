@@ -5,12 +5,15 @@ import { AppContext } from "../lib/nav";
 import { ToastProvider } from "./ui";
 import { TransactionSheet } from "./TransactionSheet";
 
-const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties, saveTransaction } = vi.hoisted(() => ({
+const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, transferCandidates, linkTransfers, unlinkTransfer, resetTransaction, listContracts, counterparties, saveTransaction } = vi.hoisted(() => ({
   store: new Map<string, Transaction>(),
   getTransaction: vi.fn(),
   listTransactions: vi.fn(),
   linkRefunds: vi.fn(),
   unlinkRefund: vi.fn(),
+  transferCandidates: vi.fn(),
+  linkTransfers: vi.fn(),
+  unlinkTransfer: vi.fn(),
   resetTransaction: vi.fn(),
   listContracts: vi.fn(async () => []),
   counterparties: vi.fn(async () => []),
@@ -19,7 +22,7 @@ const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, rese
 
 vi.mock("../lib/api", async (original) => {
   const mod = await original<typeof import("../lib/api")>();
-  return { ...mod, api: { ...mod.api, getTransaction, listTransactions, linkRefunds, unlinkRefund, resetTransaction, listContracts, counterparties, saveTransaction } };
+  return { ...mod, api: { ...mod.api, getTransaction, listTransactions, linkRefunds, unlinkRefund, transferCandidates, linkTransfers, unlinkTransfer, resetTransaction, listContracts, counterparties, saveTransaction } };
 });
 
 const app = {
@@ -60,6 +63,18 @@ beforeEach(() => {
   linkRefunds.mockImplementation(async (first: string, second: string) => {
     store.set(first, { ...store.get(first)!, refund_peer_id: second });
     store.set(second, { ...store.get(second)!, refund_peer_id: first });
+  });
+  transferCandidates.mockImplementation(async (id: string) =>
+    [...store.values()].filter((o) => o.id !== id && o.account_id !== store.get(id)?.account_id && o.amount_cents === -store.get(id)!.amount_cents && !o.transfer_peer_id),
+  );
+  linkTransfers.mockImplementation(async (first: string, second: string) => {
+    store.set(first, { ...store.get(first)!, transfer_peer_id: second });
+    store.set(second, { ...store.get(second)!, transfer_peer_id: first });
+  });
+  unlinkTransfer.mockImplementation(async (id: string) => {
+    const peer = store.get(id)?.transfer_peer_id;
+    store.set(id, { ...store.get(id)!, transfer_peer_id: null });
+    if (peer) store.set(peer, { ...store.get(peer)!, transfer_peer_id: null });
   });
   unlinkRefund.mockImplementation(async (id: string) => {
     const peer = store.get(id)?.refund_peer_id;
@@ -103,6 +118,25 @@ describe("refund links", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unlink refund" }));
     expect(unlinkRefund).toHaveBeenCalledWith("r1");
     expect(await screen.findByRole("button", { name: "Link refund…" })).toBeTruthy();
+  });
+});
+
+describe("transfer links", () => {
+  it("links an existing booking in another account and unlinks it again", async () => {
+    const out = { ...tx("o1", -5000, "Sparen"), account_id: "giro" };
+    const back = { ...tx("i1", 5000, "Einzahlung"), account_id: "tagesgeld", account_name: "Tagesgeld" };
+    store.set("o1", out);
+    store.set("i1", back);
+
+    show(out);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Link existing booking…" }));
+    fireEvent.click(within(await screen.findByRole("listbox")).getByRole("button", { name: /Einzahlung/ }));
+    expect(linkTransfers).toHaveBeenCalledWith("o1", "i1");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Unlink transfer" }));
+    expect(unlinkTransfer).toHaveBeenCalledWith("o1");
+    expect(await screen.findByRole("button", { name: "Link existing booking…" })).toBeTruthy();
   });
 });
 
