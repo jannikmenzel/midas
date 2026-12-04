@@ -6,7 +6,6 @@ import { useQuery } from "../lib/hooks";
 import { t } from "../lib/i18n";
 import { COLORS } from "../lib/labels";
 import { dataChanged, useDataChanged } from "../lib/nav";
-import { isTouch } from "../lib/platform";
 import { queries } from "../lib/queries";
 import { afterFirstSync } from "../lib/sync";
 import { DeleteButton } from "./DeleteButton";
@@ -76,7 +75,7 @@ export function useWealthfolioAutoSync(ready: boolean) {
     afterFirstSync()
       .then(() => api.wealthfolioInfo())
       .then(async (info) => {
-        if (!wealthfolioReady(info) || (!isTouch() && isToday(info.synced_at) && !info.history_missing)) return;
+        if (!wealthfolioReady(info) || (isToday(info.synced_at) && !info.history_missing)) return;
         report(toast, await runWealthfolioSync());
       })
       .catch(() => {});
