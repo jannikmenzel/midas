@@ -8,7 +8,9 @@ use crate::import::{ingest_synced, ImportResult, Parsed, RawTransaction};
 use crate::util::{clean, new_id, now_ts};
 
 pub const OVERLAP_DAYS: i64 = 14;
-pub const FIRST_DAYS: i64 = 90;
+const RECENT_DAYS: i64 = 89;
+const ALL_DAYS: i64 = 3650;
+const UNKNOWN_STORAGE_DAYS: i64 = 730;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Booking {
@@ -189,15 +191,19 @@ pub fn link_by_iban(conn: &Connection, connection_id: &str, iban: &str) -> AppRe
 }
 
 pub fn since(conn: &Connection, account_id: &str, today: NaiveDate) -> AppResult<NaiveDate> {
-    let last: Option<String> = conn.query_row(
-        "SELECT max(date) FROM transactions WHERE account_id = ?1",
+    let fetched: bool = conn.query_row(
+        "SELECT fints_fetched_at IS NOT NULL FROM accounts WHERE id = ?1",
         params![account_id],
         |r| r.get(0),
     )?;
-    Ok(last
-        .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
-        .map(|d| (d - Duration::days(OVERLAP_DAYS)).min(today))
-        .unwrap_or(today - Duration::days(FIRST_DAYS)))
+    Ok(today - Duration::days(if fetched { RECENT_DAYS } else { ALL_DAYS }))
+}
+
+pub fn within_storage(from: NaiveDate, today: NaiveDate, days_stored: Option<u32>) -> NaiveDate {
+    match days_stored {
+        Some(_) => from,
+        None => from.max(today - Duration::days(UNKNOWN_STORAGE_DAYS)),
+    }
 }
 
 pub fn store(
@@ -233,7 +239,12 @@ pub fn store(
         balance,
         ..Default::default()
     };
-    ingest_synced(conn, account_id, "fints", parsed)
+    let result = ingest_synced(conn, account_id, "fints", parsed)?;
+    conn.execute(
+        "UPDATE accounts SET fints_fetched_at = ?2 WHERE id = ?1",
+        params![account_id, now_ts()],
+    )?;
+    Ok(result)
 }
 
 pub fn finish(conn: &Connection, id: &str, error: Option<&str>) -> AppResult<()> {
@@ -355,19 +366,28 @@ mod tests {
     }
 
     #[test]
-    fn fetches_start_before_the_last_booking() {
+    fn the_first_fetch_asks_for_everything_and_later_ones_for_90_days() {
         let conn = open_in_memory();
         account(&conn, "giro");
         let today = day("2026-12-01");
-        assert_eq!(since(&conn, "giro", today).unwrap(), day("2026-09-02"));
-        store(
+        crate::transactions::save_transaction(
             &conn,
-            "giro",
-            vec![booking("2026-11-20", -500, "Kiosk")],
-            None,
+            crate::transactions::tests::input("giro", "2026-11-30", -100, "Bäcker"),
         )
         .unwrap();
-        assert_eq!(since(&conn, "giro", today).unwrap(), day("2026-11-06"));
+        assert_eq!(since(&conn, "giro", today).unwrap(), day("2016-12-03"));
+        store(&conn, "giro", Vec::new(), None).unwrap();
+        assert_eq!(since(&conn, "giro", today).unwrap(), day("2026-09-03"));
+    }
+
+    #[test]
+    fn without_a_storage_period_the_first_fetch_goes_back_two_years() {
+        let today = day("2026-12-01");
+        let all = day("2016-12-03");
+        assert_eq!(within_storage(all, today, None), day("2024-12-01"));
+        assert_eq!(within_storage(all, today, Some(450)), all);
+        let recent = day("2026-09-03");
+        assert_eq!(within_storage(recent, today, None), recent);
     }
 
     #[test]

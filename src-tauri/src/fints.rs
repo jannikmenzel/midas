@@ -4,7 +4,8 @@ use std::sync::Mutex;
 
 use chrono::NaiveDate;
 use fints_client::jobs::{
-    self, BankClient, Credentials, Dialog, Opened, Range, Resume, Statement, Step, TanKind,
+    self, BankClient, Credentials, Dialog, JobKind, Opened, Range, Resume, Statement, Step,
+    Support, TanKind,
 };
 use fints_client::{
     Account, AccountBalance, Pin, ProductId, SessionState, Transaction, TransactionStatus, UserId,
@@ -230,9 +231,27 @@ async fn next_account(run: &mut Run) -> AppResult<Option<Next>> {
     )))
 }
 
+fn days_stored(dialog: &Dialog, account: &Account) -> Option<u32> {
+    let capabilities = dialog.capabilities(std::slice::from_ref(account));
+    match &capabilities
+        .accounts
+        .first()?
+        .job(JobKind::Transactions)?
+        .support
+    {
+        Support::Available { days_stored, .. } => *days_stored,
+        _ => None,
+    }
+}
+
 async fn statement(run: &mut Run) -> AppResult<Next> {
     let target = &run.targets[run.index];
-    let range = Range::new(jiff_date(target.from)?, jiff_date(today())?);
+    let from = bank::within_storage(
+        target.from,
+        today(),
+        days_stored(&run.dialog, &target.account),
+    );
+    let range = Range::new(jiff_date(from)?, jiff_date(today())?);
     Ok(Next::Statement(
         jobs::transactions(&mut run.dialog, &target.account, range, Default::default())
             .await
