@@ -106,7 +106,7 @@ function Row({
 }) {
   const transfer = Boolean(tx.transfer_peer_id);
   const title = tx.name ?? tx.counterparty ?? tx.purpose ?? (transfer ? t("Transfer") : "–");
-  const tint = !transfer && tx.category_color ? tx.category_color : null;
+  const tint = !transfer && tx.category_color ? tx.category_color : fresh ? "var(--muted)" : null;
   const press = useLongPress(onToggle);
   const picking = compact && selecting;
   return (
@@ -119,7 +119,12 @@ function Row({
       }}
       className={cx(
         "group flex items-center gap-3 border-b border-line px-3 py-2.5 last:border-0 md:px-4 touch:py-3",
-        tint
+        fresh
+          ? cx(
+              "shadow-[inset_3px_0_0_var(--tint)] hover:bg-[color-mix(in_srgb,var(--tint)_26%,transparent)] active:bg-[color-mix(in_srgb,var(--tint)_26%,transparent)]",
+              selected ? "bg-[color-mix(in_srgb,var(--tint)_26%,transparent)]" : "bg-[color-mix(in_srgb,var(--tint)_18%,transparent)]",
+            )
+          : tint
           ? cx(
               "hover:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)] active:bg-[color-mix(in_srgb,var(--tint)_13%,transparent)]",
               selected ? "bg-[color-mix(in_srgb,var(--tint)_13%,transparent)]" : "bg-[color-mix(in_srgb,var(--tint)_7%,transparent)]",
@@ -151,7 +156,7 @@ function Row({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate text-body">{title}</span>
-            {fresh && <Badge tone="pos">{t("New")}</Badge>}
+            {fresh && <span className="sr-only">{t("New")}</span>}
             {tx.refund_peer_id && <RotateCcw className="size-3 shrink-0 text-muted" aria-label={t("Linked refund")} />}
             {tx.status === "pending" && <Clock className="size-3 shrink-0 text-warn" aria-label={t("Pending")} />}
           </span>
