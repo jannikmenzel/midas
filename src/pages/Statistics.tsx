@@ -220,6 +220,9 @@ export default function Statistics() {
     </div>
   );
   const selectable = monthRange(firstMonth && firstMonth < current ? firstMonth : current, current).reverse();
+  const year = lastMonths(12, now);
+  const oldest = selectable[selectable.length - 1];
+  const yearRange = { from: year.from < oldest ? oldest : year.from, to: year.to < oldest ? oldest : year.to };
   const subtitle = months.length
     ? t(custom ? "{from} to {to}" : "{from} to {to}, without the current month", { from: monthLabel(months[0]), to: monthLabel(months[months.length - 1]) })
     : "";
@@ -239,7 +242,7 @@ export default function Statistics() {
       <PageHeader title={t("Statistics")} subtitle={subtitle} actions={<div className="max-md:hidden">{picker}</div>} />
       <RangeDialog
         open={choosing}
-        initial={custom ?? { from: months[0] ?? current, to: months[months.length - 1] ?? current }}
+        initial={custom ?? yearRange}
         months={selectable}
         onApply={(p) => {
           setCustom(p);
