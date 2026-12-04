@@ -254,7 +254,7 @@ export function WealthfolioCard() {
               {t("Fetch")}
             </Button>
           )}
-          {connected && <DeleteButton label={t("Disconnect")} onConfirm={disconnect} variant="secondary" icon={null} armedClassName="" />}
+          {connected && <DeleteButton label={t("Disconnect")} onConfirm={disconnect} variant="secondary" icon={null} />}
         </div>
       </div>
     </Card>

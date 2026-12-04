@@ -423,14 +423,7 @@ function Accounts({ slot }: { slot: HTMLElement | null }) {
       <Card
         title={t("Import log")}
         actions={Boolean(imports.data?.total_count) && (
-          <DeleteButton
-            size="sm"
-            label={t("Clear")}
-            onConfirm={clearImportLog}
-            variant="secondary"
-            icon={null}
-            armedClassName=""
-          />
+          <DeleteButton size="sm" label={t("Clear")} onConfirm={clearImportLog} variant="ghost" icon={null} />
         )}
       >
         {imports.data === null ? null : importLogs.length ? (
