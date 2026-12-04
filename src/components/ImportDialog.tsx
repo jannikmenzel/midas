@@ -43,6 +43,8 @@ const MODES = {
       { key: "debit_col", label: t("Debit") },
       { key: "credit_col", label: t("Credit") },
       { key: "counterparty_col", label: t("Recipient / sender") },
+      { key: "recipient_col", label: t("Recipient") },
+      { key: "sender_col", label: t("Sender") },
       { key: "purpose_col", label: t("Purpose") },
       { key: "iban_col", label: "IBAN" },
       { key: "value_date_col", label: t("Value date") },

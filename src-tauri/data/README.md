@@ -22,4 +22,4 @@ Generic words that point to a category, such as `Miete`, `Apotheke` or `Gehalt`.
 
 ## columns.csv
 
-Words in the header row that tell Midas what a column of a bank export contains. The role says what the word stands for, for example `date`, `amount` or `counterparty`. The order within a role is the priority, so `netto` comes before `brutto` for `amount`. `not_amount` lists words that rule a column out as amount, `pending` and `hold` mark rows that are left out.
+Words in the header row that tell Midas what a column of a bank export contains. The role says what the word stands for, for example `date`, `amount` or `counterparty`. The order within a role is the priority, so `netto` comes before `brutto` for `amount`. `not_amount` lists words that rule a column out as amount, `pending` and `hold` mark rows that are left out. `recipient` and `sender` mark separate columns for who gets and who pays. A header with words of both, like `Beguenstigter/Zahlungspflichtiger`, is one shared column.

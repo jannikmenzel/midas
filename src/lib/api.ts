@@ -280,6 +280,8 @@ export type CsvMapping = {
   debit_col: number | null;
   credit_col: number | null;
   counterparty_col: number | null;
+  recipient_col: number | null;
+  sender_col: number | null;
   iban_col: number | null;
   purpose_col: number | null;
   currency_col: number | null;

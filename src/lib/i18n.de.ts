@@ -132,6 +132,7 @@ export const de = {
   "Debit": "Soll",
   "Credit": "Haben",
   "Recipient / sender": "Empfänger / Absender",
+  "Sender": "Absender",
   "Purpose": "Verwendungszweck",
   "Value date": "Wertstellung",
   "Column {n}": "Spalte {n}",

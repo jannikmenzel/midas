@@ -42,12 +42,13 @@ credit;gutschrift
 iban;iban
 iban;kontonummer
 iban;account number
-counterparty;empfänger
-counterparty;empfaenger
-counterparty;auftraggeber
-counterparty;begünstigt
-counterparty;beguenstigt
-counterparty;zahlungspflichtig
+recipient;empfänger
+recipient;empfaenger
+recipient;begünstigt
+recipient;beguenstigt
+sender;auftraggeber
+sender;zahlungspflichtig
+sender;absender
 counterparty;gegenpartei
 counterparty;payee
 counterparty;counterparty

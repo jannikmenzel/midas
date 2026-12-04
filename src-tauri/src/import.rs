@@ -637,6 +637,8 @@ pub struct CsvMapping {
     pub debit_col: Option<usize>,
     pub credit_col: Option<usize>,
     pub counterparty_col: Option<usize>,
+    pub recipient_col: Option<usize>,
+    pub sender_col: Option<usize>,
     pub iban_col: Option<usize>,
     pub purpose_col: Option<usize>,
     pub currency_col: Option<usize>,
@@ -717,6 +719,12 @@ fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
                 &mut m.credit_col
             } else if has(&cell, words("amount")) {
                 continue;
+            } else if has(&cell, words("recipient")) && has(&cell, words("sender")) {
+                &mut m.counterparty_col
+            } else if has(&cell, words("recipient")) {
+                &mut m.recipient_col
+            } else if has(&cell, words("sender")) {
+                &mut m.sender_col
             } else if has(&cell, words("counterparty")) {
                 &mut m.counterparty_col
             } else {
@@ -741,6 +749,11 @@ fn guess_mapping(rows: &[Vec<String>]) -> (Option<usize>, CsvMapping) {
     if m.amount_col.is_some() {
         m.debit_col = None;
         m.credit_col = None;
+    }
+    if m.counterparty_col.is_some() || m.recipient_col.is_none() || m.sender_col.is_none() {
+        m.counterparty_col = m.counterparty_col.or(m.recipient_col).or(m.sender_col);
+        m.recipient_col = None;
+        m.sender_col = None;
     }
     (header, m)
 }
@@ -794,18 +807,30 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
                 .map(|_| debit.unwrap_or(0) + credit.unwrap_or(0))
         }
     };
+    let party = |r: &Vec<String>, amount: i64| {
+        cell(r, m.counterparty_col).or_else(|| {
+            cell(
+                r,
+                if amount < 0 {
+                    m.recipient_col
+                } else {
+                    m.sender_col
+                },
+            )
+        })
+    };
     let names: HashMap<String, (String, i64)> = body
         .iter()
         .filter_map(|r| {
-            Some((
-                cell(r, m.code_col)?,
-                (cell(r, m.counterparty_col)?, amount_of(r)?.signum()),
-            ))
+            let amount = amount_of(r)?;
+            Some((cell(r, m.code_col)?, (party(r, amount)?, amount.signum())))
         })
         .collect();
     let shown = [
         Some(date_col),
         m.counterparty_col,
+        m.recipient_col,
+        m.sender_col,
         m.amount_col,
         m.debit_col,
         m.credit_col,
@@ -863,7 +888,7 @@ pub fn parse_with(rows: &[Vec<String>], m: &CsvMapping, currency: &str) -> AppRe
             date,
             value_date: cell(r, m.value_date_col).and_then(|d| parse_date_any(&d)),
             amount_cents: amount,
-            counterparty: cell(r, m.counterparty_col).or_else(|| {
+            counterparty: party(r, amount).or_else(|| {
                 cell(r, m.related_col)
                     .and_then(|c| names.get(&c))
                     .filter(|(_, sign)| *sign == amount.signum())
@@ -1109,9 +1134,38 @@ mod tests {
         assert_eq!(m.date_col, Some(0));
         assert_eq!(m.value_date_col, Some(1));
         assert_eq!(m.amount_col, Some(8));
-        assert_eq!(m.counterparty_col, Some(3));
+        assert_eq!(m.counterparty_col, None);
+        assert_eq!((m.sender_col, m.recipient_col), (Some(3), Some(4)));
         assert_eq!(m.purpose_col, Some(5));
         assert_eq!(m.iban_col, Some(7));
+    }
+
+    #[test]
+    fn separate_sender_and_recipient_columns_follow_the_direction() {
+        let m = csv_preview(&open_in_memory(), DKB.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        let rows = read_rows(DKB, b';');
+        let p = parse_with(&rows, &m, "EUR").unwrap();
+        let names: Vec<_> = p.rows.iter().map(|r| r.counterparty.as_deref()).collect();
+        assert_eq!(
+            names,
+            [
+                Some("REWE Markt GmbH"),
+                Some("Arbeitgeber GmbH"),
+                Some("REWE Markt GmbH")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_single_recipient_column_counts_for_both_directions() {
+        let csv = "Datum;Empfänger;Betrag\n01.12.26;Arbeitgeber GmbH;100,00\n";
+        let m = csv_preview(&open_in_memory(), csv.as_bytes().to_vec())
+            .unwrap()
+            .mapping;
+        assert_eq!(m.counterparty_col, Some(1));
+        assert_eq!((m.sender_col, m.recipient_col), (None, None));
     }
 
     #[test]
@@ -1572,6 +1626,8 @@ mod regression {
             "credit",
             "iban",
             "counterparty",
+            "recipient",
+            "sender",
             "purpose",
             "currency",
             "balance",
