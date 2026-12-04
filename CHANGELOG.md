@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-04
+
+### Fixed
+
+- Bank sync with pushTAN on phones no longer fails with a connection error after approving in the banking app
+
 ## [0.8.2] - 2026-12-04
 
 ### Added
