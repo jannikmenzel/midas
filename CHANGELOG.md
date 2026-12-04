@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-04
+
 ### Added
 
 - CSV import with recipient and sender in two columns, as in DKB exports: outgoing bookings take the recipient, incoming ones the sender
