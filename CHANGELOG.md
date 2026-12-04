@@ -4,6 +4,26 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- CSV import with recipient and sender in two columns, as in DKB exports: outgoing bookings take the recipient, incoming ones the sender
+- Two existing bookings can be linked as a transfer, in the booking with suggestions and over MCP with link_transfers and unlink_transfer
+
+### Changed
+
+- Delete and similar buttons act on the first click, no more "Sure?"
+- The custom range in statistics starts with the last 12 months
+- The clear button of the import log is smaller on phones
+- Wealthfolio is fetched on start only once a day on phones too
+- New bookings from the bank sync are highlighted as a whole row instead of with a badge
+- The first bank sync of an account fetches as far back as the bank allows, if needed with a TAN. Later syncs fetch the last 90 days
+
+### Fixed
+
+- Deleting a transfer only deletes the other side if Midas created it. A real bank booking is unlinked and keeps its place
+- Opposite bookings created by Midas are no longer locked like bank bookings
+- delete_transactions over MCP lists the deleted, the deleted opposite and the unlinked bookings by id
+
 ## [0.8.1] - 2026-12-03
 
 ### Fixed
