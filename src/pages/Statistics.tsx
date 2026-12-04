@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { CalendarDays, X } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import type { CounterpartyFlow } from "../lib/api";
 import { isoDate, money, monthLabel } from "../lib/format";
 import { useQuery } from "../lib/hooks";
@@ -9,11 +9,33 @@ import { translated } from "../lib/labels";
 import { useApp, useDataChanged } from "../lib/nav";
 import { categoryStats, chartStep, groupFlow, lastMonths, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread } from "../lib/stats";
 import { CashflowChart, type MonthRow } from "../components/Cashflow";
-import { Button, Card, CategoryDot, Dialog, Empty, Field, IconButton, Kpi, PageHeader, Placeholder, Select, Skeleton } from "../components/ui";
+import { Button, Card, CategoryDot, Dialog, Empty, Field, Kpi, PageHeader, Placeholder, Select, Skeleton } from "../components/ui";
 
 type Period = { from: string; to: string };
+type Choice = Period | { months: number } | "all";
 
-function RangeDialog({ open, initial, months, onApply, onClose }: { open: boolean; initial: Period; months: string[]; onApply: (p: Period) => void; onClose: () => void }) {
+const RANGE_KEY = "statistics-range";
+
+function readChoice(): Choice | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(RANGE_KEY) ?? "null");
+    if (value === "all") return value;
+    if (typeof value?.months === "number" && value.months > 0) return { months: value.months };
+    if (typeof value?.from === "string" && typeof value?.to === "string") return { from: value.from, to: value.to };
+  } catch {
+  }
+  return null;
+}
+
+function storeChoice(choice: Choice | null) {
+  try {
+    if (choice) localStorage.setItem(RANGE_KEY, JSON.stringify(choice));
+    else localStorage.removeItem(RANGE_KEY);
+  } catch {
+  }
+}
+
+function RangeDialog({ open, initial, months, onApply, onClose }: { open: boolean; initial: Period; months: string[]; onApply: (p: Choice) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(initial);
   const [shown, setShown] = useState(false);
   if (open !== shown) {
@@ -43,10 +65,13 @@ function RangeDialog({ open, initial, months, onApply, onClose }: { open: boolea
     >
       <div className="grid grid-cols-4 gap-2">
         {[1, 3, 6, 12].map((n) => (
-          <Button key={n} onClick={() => onApply(lastMonths(n, new Date()))}>
+          <Button key={n} onClick={() => onApply({ months: n })}>
             {t("{n} mo.", { n })}
           </Button>
         ))}
+        <Button className="col-span-4" onClick={() => onApply("all")}>
+          {t("All time")}
+        </Button>
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label={t("From")}>
@@ -184,13 +209,20 @@ function CounterpartyCard({ title, items, side, period }: { title: string; items
 }
 
 export default function Statistics() {
-  const [custom, setCustom] = useState<Period | null>(null);
+  const [custom, setCustomState] = useState<Choice | null>(readChoice);
+  const setCustom = (choice: Choice | null) => {
+    const next = choice !== "all" && choice && "months" in choice && choice.months === 12 ? null : choice;
+    storeChoice(next);
+    setCustomState(next);
+  };
   const [choosing, setChoosing] = useState(false);
   const now = new Date();
   const flow = useQuery(queries.cashflowAll());
   const firstMonth = flow.data?.[0]?.month ?? null;
   const current = monthKey(now);
-  const months = custom ? monthRange(custom.from, custom.to) : statsMonths(now, firstMonth);
+  const range = custom && custom !== "all" && "from" in custom ? custom : null;
+  const all = statsMonths(now, firstMonth);
+  const months = range ? monthRange(range.from, range.to) : custom === "all" ? all : all.slice(-(custom && "months" in custom ? custom.months : 12));
   const from = months.length ? `${months[0]}-01` : isoDate(now);
   const to = months.length ? lastDay(months[months.length - 1]) : isoDate(now);
   const categories = useQuery(queries.categoryFlow(from, to));
@@ -208,23 +240,16 @@ export default function Statistics() {
   const payees = counterparties.data && !counterparties.loading ? counterparties.data : null;
 
   const picker = (
-    <div className="flex w-full items-center gap-2">
-      <Button className="grow" icon={<CalendarDays className="size-3.5 touch:size-5" />} onClick={() => setChoosing(true)}>
-        {t("Custom range")}
-      </Button>
-      {custom && (
-        <IconButton label={t("Show all")} onClick={() => setCustom(null)}>
-          <X className="size-4 touch:size-5" />
-        </IconButton>
-      )}
-    </div>
+    <Button className="w-full" icon={<CalendarDays className="size-3.5 touch:size-5" />} onClick={() => setChoosing(true)}>
+      {t("Custom range")}
+    </Button>
   );
   const selectable = monthRange(firstMonth && firstMonth < current ? firstMonth : current, current).reverse();
   const year = lastMonths(12, now);
   const oldest = selectable[selectable.length - 1];
   const yearRange = { from: year.from < oldest ? oldest : year.from, to: year.to < oldest ? oldest : year.to };
   const subtitle = months.length
-    ? t(custom ? "{from} to {to}" : "{from} to {to}, without the current month", { from: monthLabel(months[0]), to: monthLabel(months[months.length - 1]) })
+    ? t(range ? "{from} to {to}" : "{from} to {to}, without the current month", { from: monthLabel(months[0]), to: monthLabel(months[months.length - 1]) })
     : "";
 
   const chart: MonthRow[] = months.map((month) => {
@@ -242,7 +267,7 @@ export default function Statistics() {
       <PageHeader title={t("Statistics")} subtitle={subtitle} actions={<div className="max-md:hidden">{picker}</div>} />
       <RangeDialog
         open={choosing}
-        initial={custom ?? yearRange}
+        initial={range ?? (months.length ? { from: months[0], to: months[months.length - 1] } : yearRange)}
         months={selectable}
         onApply={(p) => {
           setCustom(p);

@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Changed
 
 - Delete and similar buttons act on the first click, no more "Sure?"
-- The custom range in statistics starts with the last 12 months
+- Statistics show the last 12 months by default and remember the last chosen range. The whole period is under custom range
 - The clear button of the import log is smaller on phones
 - Wealthfolio is fetched on start only once a day on phones too
 - New bookings from the bank sync are highlighted as a whole row instead of with a badge

@@ -492,7 +492,6 @@ export const de = {
   "Statistics": "Statistiken",
   "{n} mo.": "{n} Mon.",
   "Custom range": "Eigener Zeitraum",
-  "Show all": "Alle anzeigen",
   "Apply": "Übernehmen",
   "To": "Bis",
   "Time range": "Zeitraum",
