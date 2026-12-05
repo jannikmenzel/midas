@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Account } from "../lib/api";
+import { ToastProvider } from "@mid/ui";
+import { type Account } from "../lib/api";
 import { AppContext } from "../lib/nav";
 import { ImportDialog } from "./ImportDialog";
-import { ToastProvider } from "./ui";
 
 const mock = vi.hoisted(() => ({
   listCategories: vi.fn(),

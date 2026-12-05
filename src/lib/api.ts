@@ -1,68 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import { api as core, type CoreSettings } from "@mid/ui";
 
-export function errorMessage(e: unknown): string {
-  if (typeof e === "string") return e;
-  if (e instanceof Error) return e.message;
-  return JSON.stringify(e);
-}
-
-export interface Settings {
-  language: string;
+export interface Settings extends CoreSettings {
   quotes_enabled: boolean;
   quotes_refreshed_at: string | null;
-  check_updates: boolean;
-  onboarded: boolean;
-}
-
-export interface McpAccess {
-  read_only: boolean;
-}
-
-export interface McpSetup {
-  server_path: string;
-  server_exists: boolean;
-  claude_code_command: string;
-  desktop_config_path: string | null;
-  desktop_configured: boolean;
-  desktop_snippet: string;
-}
-
-export type SyncMode = "auto" | "keep_local" | "keep_remote";
-export type SyncOutcome = "up_to_date" | "uploaded" | "downloaded" | "conflict";
-
-export interface Biometrics {
-  available: boolean;
-  enabled: boolean;
-}
-
-export interface SyncInfo {
-  url: string;
-  user: string;
-  has_password: boolean;
-  configured: boolean;
-  synced_at: string | null;
-}
-
-export interface SyncInput {
-  url: string;
-  user: string;
-  password: string | null;
-}
-
-export interface SyncReport {
-  outcome: SyncOutcome;
-  info: SyncInfo;
-}
-
-export interface Release {
-  version: string;
-  notes: { title: string; items: string[] }[];
-}
-
-export interface UpdateStatus {
-  current: string;
-  available: Release | null;
-  download: boolean;
 }
 
 export type AccountKind = "checking" | "savings" | "credit_card" | "cash" | "depot" | "crypto" | "loan" | "property" | "vehicle" | "other";
@@ -764,6 +705,7 @@ export interface QuoteRefresh {
 }
 
 export const api = {
+  ...core,
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
 
@@ -774,7 +716,6 @@ export const api = {
   listCategories: () => invoke<Category[]>("list_categories"),
   saveCategory: (input: CategoryInput) => invoke<string>("save_category", { input }),
   deleteCategory: (id: string) => invoke<void>("delete_category", { id }),
-
 
   listTransactions: (filter: TransactionFilter) => invoke<TransactionPage>("list_transactions", { filter }),
   getTransaction: (id: string) => invoke<Transaction>("get_transaction", { id }),
@@ -853,27 +794,6 @@ export const api = {
   wealthfolioAccounts: () => invoke<WealthfolioAccount[]>("wealthfolio_accounts"),
   linkWealthfolio: (wealthfolioId: string, name: string, accountId: string | null) => invoke<WealthfolioInfo>("link_wealthfolio", { wealthfolioId, name, accountId }),
   wealthfolioSync: () => invoke<WealthfolioSync>("wealthfolio_sync"),
-
-  syncSettings: () => invoke<SyncInfo>("sync_settings"),
-  saveSyncSettings: (input: SyncInput) => invoke<SyncInfo>("save_sync_settings", { input }),
-  syncNow: (mode: SyncMode) => invoke<SyncReport>("sync_now", { mode }),
-
-  pinEnabled: () => invoke<boolean>("pin_enabled"),
-  setPin: (current: string | null, pin: string | null) => invoke<boolean>("set_pin", { current, pin }),
-  unlock: (pin: string) => invoke<boolean>("unlock", { pin }),
-  pinCooldown: () => invoke<number | null>("pin_cooldown"),
-  biometricsStatus: () => invoke<Biometrics>("biometrics_status"),
-  setBiometrics: (enabled: boolean) => invoke<boolean>("set_biometrics", { enabled }),
-  unlockBiometrics: () => invoke<boolean>("unlock_biometrics"),
-
-  updateStatus: () => invoke<UpdateStatus>("update_status"),
-  checkUpdate: () => invoke<Release | null>("check_update"),
-  installUpdate: () => invoke<void>("install_update"),
-
-  getMcpAccess: () => invoke<McpAccess>("get_mcp_access"),
-  saveMcpAccess: (access: McpAccess) => invoke<McpAccess>("save_mcp_access", { access }),
-  mcpSetup: () => invoke<McpSetup | null>("mcp_setup"),
-  mcpInstallClaudeDesktop: () => invoke<void>("mcp_install_claude_desktop"),
 
   netWorth: () => invoke<NetWorth>("net_worth"),
   emergencyFund: () => invoke<Reserve>("emergency_fund"),

@@ -1,7 +1,7 @@
-import type { AccountKind, Category, Frequency, GroupKey, SecurityKind, TradeKind } from "./api";
+import { t, type PickOption } from "@mid/ui";
+import { type AccountKind, type Category, type Frequency, type GroupKey, type SecurityKind, type TradeKind } from "./api";
 import { de } from "./i18n.de";
-import { t, type MessageKey } from "./i18n";
-import type { PickOption } from "../components/ui";
+import { type MessageKey } from "./i18n";
 
 export function translated(name: string, builtin: boolean): string {
   return builtin && name in de ? t(name as MessageKey) : name;

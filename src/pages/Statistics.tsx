@@ -1,15 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { CalendarDays } from "lucide-react";
-import type { CounterpartyFlow } from "../lib/api";
-import { isoDate, money, monthLabel } from "../lib/format";
-import { useQuery } from "../lib/hooks";
+import { isoDate, money, monthLabel, useQuery, t, useDataChanged, CashflowChart, type MonthRow, Button, Card, CategoryDot, Dialog, Empty, Field, Kpi, PageHeader, Placeholder, Select, Skeleton } from "@mid/ui";
+import { type CounterpartyFlow } from "../lib/api";
 import { queries } from "../lib/queries";
-import { t } from "../lib/i18n";
 import { translated } from "../lib/labels";
-import { useApp, useDataChanged } from "../lib/nav";
+import { useApp } from "../lib/nav";
 import { categoryStats, chartStep, groupFlow, lastMonths, monthKey, monthRange, statsMonths, summarize, type CategoryStat, type Spread } from "../lib/stats";
-import { CashflowChart, type MonthRow } from "../components/Cashflow";
-import { Button, Card, CategoryDot, Dialog, Empty, Field, Kpi, PageHeader, Placeholder, Select, Skeleton } from "../components/ui";
 
 type Period = { from: string; to: string };
 type Choice = Period | { months: number } | "all";

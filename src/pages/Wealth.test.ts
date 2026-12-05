@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Point } from "../lib/api";
+import { type Point } from "../lib/api";
 import { visibleHistory } from "./Wealth";
 
 const point = (date: string, securities_cents: number, invested_cents: number): Point => ({

@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, expect, test, vi } from "vitest";
+import { ToastProvider } from "@mid/ui";
 import App from "./App";
-import { ToastProvider } from "./components/ui";
 import { categoryOptions } from "./lib/labels";
-import type { Category } from "./lib/api";
+import { type Category } from "./lib/api";
 
 const data: Record<string, unknown> = {};
 
@@ -161,7 +161,7 @@ test("contract price changes can be dismissed and payments opened, added and unl
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("dismiss_price_change", { id: "phone" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Phone" }));
-  const sheet = await screen.findByRole("dialog", { name: "" });
+  const sheet = await screen.findByRole("dialog", { name: "Phone" });
   expect(await within(sheet).findByText("Telekom Deutschland")).toBeTruthy();
 
   fireEvent.click(within(sheet).getByRole("button", { name: "Remove from contract" }));

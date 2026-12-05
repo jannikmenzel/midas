@@ -1,25 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import "./lib/i18n";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, type LucideIcon } from "lucide-react";
-import { api, errorMessage, type Settings } from "./lib/api";
-import { AppContext, dataChanged, type Route, type RouteParams, type Theme } from "./lib/nav";
-import { cx, ErrorNote, PrivacyToggle, Sheet, ToolButton } from "./components/ui";
-import { isLang, lang, setLang, t } from "./lib/i18n";
-import { dismissSplash } from "./lib/splash";
-import { isMasked, usePrivacy } from "./lib/privacy";
-import { IS_MAC, isTouch, keys, useCompact } from "./lib/platform";
-import { afterBack, navigateTo, startHistory } from "./lib/history";
-import { prefetch } from "./lib/hooks";
-import { afterFirstSync, useAutoSync } from "./lib/sync";
+import { ArrowLeftRight, ChartColumn, Landmark, LayoutDashboard, Plus, Repeat, Search, Settings as SettingsIcon, Upload, Wallet, type LucideIcon } from "lucide-react";
+import { errorMessage, dataChanged, type RouteParams, cx, useDarkMode, useTheme, ErrorNote, PrivacyToggle, Sheet, ToolButton, isLang, lang, setLang, t, dismissSplash, isMasked, usePrivacy, IS_MAC, isTouch, keys, useCompact, afterBack, navigateTo, startHistory, prefetch, afterFirstSync, useAutoSync, CommandPalette, type PaletteItem, date, money, LockScreen, PIN_CHANGED, SyncConflict, SyncStatusDock, UpdateHint, useInstalledNotice, useUpdate } from "@mid/ui";
+import { api, type Settings } from "./lib/api";
+import { AppContext, type Route } from "./lib/nav";
 import { laterQueries, startQueries } from "./lib/queries";
-import { CommandPalette } from "./components/CommandPalette";
-import { LockScreen, PIN_CHANGED } from "./components/LockScreen";
-import { SyncConflict } from "./components/SyncConflict";
 import { BankSyncHost, useBankAutoSync } from "./components/BankSync";
 import { ImportHost, openImport } from "./components/ImportDialog";
 import { useWealthfolioAutoSync } from "./components/Wealthfolio";
-import { SyncStatusDock } from "./components/SyncStatus";
-import { UpdateHint, useInstalledNotice, useUpdate } from "./components/Update";
 import Overview from "./pages/Overview";
 import Statistics from "./pages/Statistics";
 import Transactions from "./pages/Transactions";
@@ -49,17 +38,6 @@ const ONE_SHOT = new Set(["new", "open", "draft", "review"]);
 
 const lasting = (params: RouteParams): RouteParams => Object.fromEntries(Object.entries(params).filter(([k]) => !ONE_SHOT.has(k)));
 
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-
-function readTheme(): Theme {
-  try {
-    const stored = localStorage.getItem("theme");
-    return stored === "light" || stored === "dark" ? stored : "system";
-  } catch {
-    return "system";
-  }
-}
-
 function NavButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: ReactNode; label: string }) {
   return (
     <button
@@ -84,8 +62,7 @@ export default function App() {
   const [route, setRoute] = useState<Route>("overview");
   const [params, setParams] = useState<RouteParams>({});
   const [visit, setVisit] = useState(0);
-  const [theme, setThemeState] = useState<Theme>(readTheme);
-  const [systemDark, setSystemDark] = useState(() => window.matchMedia(DARK_QUERY).matches);
+  const [theme, setTheme] = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const compact = useCompact();
@@ -101,7 +78,7 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null);
   const update = useUpdate();
   useInstalledNotice(update.current);
-  const dark = theme === "dark" || (theme === "system" && systemDark);
+  useDarkMode();
 
   const reloadSettings = useCallback(async () => {
     try {
@@ -185,21 +162,6 @@ export default function App() {
   }, [warm, lockKnown, loadError]);
 
   useEffect(() => {
-    const mq = window.matchMedia(DARK_QUERY);
-    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
-    mq.addEventListener?.("change", onChange);
-    return () => mq.removeEventListener?.("change", onChange);
-  }, []);
-
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    root.classList.add("theme-switching");
-    root.classList.toggle("dark", dark);
-    const id = requestAnimationFrame(() => root.classList.remove("theme-switching"));
-    return () => cancelAnimationFrame(id);
-  }, [dark]);
-
-  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey)) return;
       const key = e.key.toLowerCase();
@@ -214,15 +176,6 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setMasked]);
-
-  const setTheme = useCallback((next: Theme) => {
-    try {
-      localStorage.setItem("theme", next);
-    } catch {
-      return;
-    }
-    setThemeState(next);
-  }, []);
 
   const show = useCallback((next: Route, nextParams: RouteParams) => {
     setRoute(next);
@@ -239,7 +192,61 @@ export default function App() {
     [show],
   );
 
-  useEffect(() => startHistory((next, nextParams) => show(next, lasting(nextParams))), [show]);
+  useEffect(() => startHistory("overview", (next, nextParams) => show(next as Route, lasting(nextParams))), [show]);
+
+  const paletteItems: PaletteItem[] = [
+    { id: "a-transaction", group: t("Actions"), title: t("New transaction"), icon: <Plus className="size-4" />, run: () => go("transactions", { new: "1" }) },
+    { id: "a-import", group: t("Actions"), title: t("Import"), icon: <Upload className="size-4" />, run: openImport },
+    { id: "a-contract", group: t("Actions"), title: t("New contract"), icon: <Plus className="size-4" />, run: () => go("contracts", { new: "1" }) },
+    ...[...RAIL, NAV[4]].map((p) => ({ id: `p-${p.route}`, group: t("Pages"), title: p.label, icon: <p.icon className="size-4" />, run: () => go(p.route) })),
+  ];
+
+  const search = useCallback(
+    async (q: string): Promise<PaletteItem[]> => {
+      const needle = q.toLowerCase();
+      const hit = (...fields: (string | null | undefined)[]) => fields.some((f) => f?.toLowerCase().includes(needle));
+      const [page, accounts, contracts] = await Promise.all([
+        api.listTransactions({ search: q, limit: 8 }).catch(() => ({ items: [] })),
+        api.listAccounts().catch(() => []),
+        api.listContracts().catch(() => []),
+      ]);
+      return [
+        ...page.items.map((tx) => ({
+          id: `t-${tx.id}`,
+          group: t("Transactions"),
+          title: tx.name || tx.counterparty || tx.purpose || t("Transaction"),
+          subtitle: tx.name || tx.counterparty ? tx.purpose : null,
+          meta: money(tx.amount_cents, tx.currency),
+          note: date(tx.date),
+          icon: <ArrowLeftRight className="size-4" />,
+          run: () => go("transactions", compact ? { open: tx.id } : { search: q, open: tx.id }),
+        })),
+        ...accounts
+          .filter((a) => !a.archived && hit(a.name, a.institution))
+          .map((a) => ({
+            id: `a-${a.id}`,
+            group: t("Accounts"),
+            title: a.name,
+            subtitle: a.institution,
+            meta: money(a.balance_cents, a.currency),
+            icon: <Wallet className="size-4" />,
+            run: () => go("transactions", { account: a.id }),
+          })),
+        ...contracts
+          .filter((c) => hit(c.name, c.match_counterparty))
+          .map((c) => ({
+            id: `c-${c.id}`,
+            group: t("Contracts"),
+            title: c.name,
+            subtitle: c.match_counterparty,
+            meta: money(c.amount_cents, c.currency),
+            icon: <Repeat className="size-4" />,
+            run: () => go("contracts", { open: c.id }),
+          })),
+      ];
+    },
+    [go, compact],
+  );
 
   if (loadError) {
     return (
@@ -361,7 +368,7 @@ export default function App() {
           })}
         </nav>
       </div>
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} search={search} />
       <SyncConflict onDownloaded={reloadSettings} />
       <BankSyncHost />
       <ImportHost />

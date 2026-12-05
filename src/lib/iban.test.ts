@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { compactIban, iban, periodLabel } from "./format";
+import { compactIban, iban } from "./iban";
 
 describe("iban", () => {
   test("groups in blocks of four", () => {
@@ -12,14 +12,5 @@ describe("iban", () => {
 
   test("compacts for storage", () => {
     expect(compactIban("de89 3704 0044")).toBe("DE8937040044");
-  });
-});
-
-describe("periodLabel", () => {
-  test("names quarters and years", () => {
-    expect(periodLabel("2024-Q3")).toBe("Q3 24");
-    expect(periodLabel("2024-Q3", true)).toBe("Q3 2024");
-    expect(periodLabel("2024")).toBe("2024");
-    expect(periodLabel("2024-03")).toBe("Mar 24");
   });
 });

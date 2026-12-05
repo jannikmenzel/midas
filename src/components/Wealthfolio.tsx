@@ -1,16 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
-import { api, errorMessage, type AccountKind, type WealthfolioAccount, type WealthfolioInfo, type WealthfolioSync } from "../lib/api";
-import { date, isToday, money, relativeTime } from "../lib/format";
-import { useQuery } from "../lib/hooks";
-import { t } from "../lib/i18n";
+import { errorMessage, date, isToday, money, relativeTime, useQuery, t, dataChanged, useDataChanged, afterFirstSync, DeleteButton, setSyncStatus, Badge, Button, Card, ErrorNote, Field, Input, PickSelect, useToast } from "@mid/ui";
+import { api, type AccountKind, type WealthfolioAccount, type WealthfolioInfo, type WealthfolioSync } from "../lib/api";
 import { COLORS } from "../lib/labels";
-import { dataChanged, useDataChanged } from "../lib/nav";
 import { queries } from "../lib/queries";
-import { afterFirstSync } from "../lib/sync";
-import { DeleteButton } from "./DeleteButton";
-import { setSyncStatus } from "./SyncStatus";
-import { Badge, Button, Card, ErrorNote, Field, Input, PickSelect, useToast } from "./ui";
 
 const CHANGED = "wealthfolio-changed";
 const NEW = "new";

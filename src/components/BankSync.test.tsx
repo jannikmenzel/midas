@@ -1,10 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { BankConnection, SyncStep } from "../lib/api";
+import { SyncStatusDock, ToastProvider } from "@mid/ui";
+import { type BankConnection, type SyncStep } from "../lib/api";
 import { BankSyncHost, clearNewBookings, newBookings, requestBankSync } from "./BankSync";
-import { SyncStatusDock } from "./SyncStatus";
-import { ToastProvider } from "./ui";
 
 const mock = vi.hoisted(() => ({
   bankSync: vi.fn(),

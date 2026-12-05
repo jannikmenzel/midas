@@ -385,7 +385,7 @@ mod tests {
         )
         .unwrap();
         crate::assets::save_price(&conn, s.clone(), "2026-11-20".into(), 98_000_000).unwrap();
-        let state = AppState::new(conn);
+        let state = AppState::new(conn, std::env::temp_dir());
         let fake = Fake {
             calls: RefCell::new(Vec::new()),
         };

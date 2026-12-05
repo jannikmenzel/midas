@@ -1,4 +1,4 @@
-import type { CategoryFlow, MonthFlow } from "./api";
+import { type CategoryFlow, type MonthFlow } from "./api";
 
 
 export interface MonthValue {

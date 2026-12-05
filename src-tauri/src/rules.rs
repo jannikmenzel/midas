@@ -1355,6 +1355,8 @@ mod tests {
             [],
         )
         .unwrap();
+        conn.execute("DELETE FROM settings WHERE key = ?1", [PIPELINE_KEY])
+            .unwrap();
         assert!(refresh_if_stale(&conn).unwrap());
         assert_eq!(source_of(&conn, "t").1.as_deref(), Some("merchant"));
         assert!(!refresh_if_stale(&conn).unwrap());

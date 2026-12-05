@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Landmark, RefreshCw, Smartphone } from "lucide-react";
-import { api, errorMessage, type BankConnection, type BankHit, type SyncStep } from "../lib/api";
-import { date, isToday, money, relativeTime } from "../lib/format";
-import { t } from "../lib/i18n";
-import { dataChanged, useDataChanged } from "../lib/nav";
+import { errorMessage, date, isToday, money, relativeTime, t, dataChanged, useDataChanged, afterFirstSync, setSyncStatus, DeleteIcon, Button, Dialog, ErrorNote, Field, IconButton, Input, Section, Toggle, useFloatingPanel, useToast } from "@mid/ui";
+import { api, type BankConnection, type BankHit, type SyncStep } from "../lib/api";
 import { syncableBanks } from "../lib/queries";
-import { afterFirstSync } from "../lib/sync";
-import { setSyncStatus } from "./SyncStatus";
-import { DeleteIcon } from "./DeleteButton";
-import { Button, Dialog, ErrorNote, Field, IconButton, Input, Section, Toggle, useFloatingPanel, useToast } from "./ui";
 
 const REQUEST = "bank-sync";
 const AUTO_KEY = "bank-auto";

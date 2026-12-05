@@ -1,5 +1,3 @@
-use serde_json::{json, Value};
-
 use crate::accounts::{Account, AccountInput};
 use crate::assets::{
     Portfolio, Price, Security, SecurityInput, Trade, TradeInput, Valuation, ValuationInput,
@@ -10,7 +8,6 @@ use crate::db::AppState;
 use crate::depot_import::{TradeDraft, TradeMapping};
 use crate::detect::Suggestion;
 use crate::error::{AppError, AppResult};
-use crate::i18n::tr;
 use crate::import::{CsvMapping, ImportDraft, ImportLogPage, ImportPreview, ImportResult};
 use crate::networth::{NetWorth, Performance, Point};
 use crate::quotes::{QuoteRefresh, Yahoo};
@@ -23,151 +20,7 @@ use crate::transactions::{
     TransactionFilter, TransactionInput, TransactionPage,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Access {
-    Read,
-    Write,
-    Delete,
-    AppOnly,
-}
-
-macro_rules! access {
-    (read) => {
-        Access::Read
-    };
-    (write) => {
-        Access::Write
-    };
-    (delete) => {
-        Access::Delete
-    };
-    (app) => {
-        Access::AppOnly
-    };
-}
-
-fn inline_schema<T: schemars::JsonSchema>() -> Value {
-    let schema = schemars::generate::SchemaSettings::draft2020_12()
-        .with(|s| s.inline_subschemas = true)
-        .into_generator()
-        .into_root_schema_for::<T>();
-    serde_json::to_value(schema).unwrap_or_else(|_| json!({ "type": "object" }))
-}
-
-pub fn unstring_json_args(input: Value) -> Value {
-    match input {
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(k, v)| {
-                    let v = match &v {
-                        Value::String(s) if s.trim_start().starts_with(['{', '[']) => {
-                            serde_json::from_str(s).unwrap_or(v)
-                        }
-                        _ => v,
-                    };
-                    (k, v)
-                })
-                .collect(),
-        ),
-        other => other,
-    }
-}
-
-macro_rules! commands {
-    ($( $access:ident $module:ident::$name:ident($($arg:ident: $ty:ty),*) -> $ret:ty, $desc:literal; )*) => {
-        $(
-            #[tauri::command]
-            pub async fn $name(state: tauri::State<'_, AppState>, $($arg: $ty),*) -> AppResult<$ret> {
-                let conn = state.conn()?;
-                crate::$module::$name(&conn, $($arg),*)
-            }
-        )*
-
-        mod args {
-            use super::*;
-            $(
-                #[allow(non_camel_case_types)]
-                #[derive(serde::Deserialize, schemars::JsonSchema)]
-                #[serde(deny_unknown_fields)]
-                pub struct $name {
-                    $(pub $arg: $ty,)*
-                }
-            )*
-        }
-
-        pub struct ToolSpec {
-            pub name: &'static str,
-            pub description: &'static str,
-            pub access: Access,
-            pub input_schema: fn() -> Value,
-        }
-
-        pub const TOOLS: &[ToolSpec] = &[
-            $(ToolSpec {
-                name: stringify!($name),
-                description: $desc,
-                access: access!($access),
-                input_schema: || inline_schema::<args::$name>(),
-            },)*
-        ];
-
-        pub fn dispatch(state: &AppState, name: &str, input: Value) -> Result<Value, String> {
-            match name {
-                $(stringify!($name) if access!($access) != Access::AppOnly => {
-                    let parsed: args::$name = match serde_json::from_value(input.clone()) {
-                        Ok(parsed) => parsed,
-                        Err(e) => serde_json::from_value(unstring_json_args(input))
-                            .map_err(|_| tr!("Invalid arguments: {e}", "Ungültige Argumente: {e}"))?,
-                    };
-                    let args::$name { $($arg),* } = parsed;
-                    let conn = state.conn().map_err(|e| e.to_string())?;
-                    let result = crate::$module::$name(&conn, $($arg),*).map_err(|e| e.to_string())?;
-                    serde_json::to_value(result).map_err(|e| e.to_string())
-                })*
-                _ => Err(tr!("Unknown tool: {name}", "Unbekanntes Tool: {name}")),
-            }
-        }
-
-        pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
-            tauri::generate_handler![
-                $($name,)*
-                refresh_quotes,
-                crate::benchmarks::refresh_benchmark,
-                crate::fints::fints_available,
-                crate::fints::fints_banks,
-                crate::fints::bank_connections,
-                crate::fints::save_bank_connection,
-                crate::fints::delete_bank_connection,
-                crate::fints::bank_sync,
-                crate::fints::bank_sync_tan,
-                crate::fints::bank_sync_poll,
-                crate::fints::bank_sync_cancel,
-                crate::wealthfolio::wealthfolio_info,
-                crate::wealthfolio::save_wealthfolio,
-                crate::wealthfolio::wealthfolio_accounts,
-                crate::wealthfolio::link_wealthfolio,
-                crate::wealthfolio::wealthfolio_sync,
-                crate::sync::sync_settings,
-                crate::sync::save_sync_settings,
-                crate::sync::sync_now,
-                crate::lock::pin_enabled,
-                crate::lock::set_pin,
-                crate::lock::unlock,
-                crate::lock::pin_cooldown,
-                crate::lock::biometrics_status,
-                crate::lock::set_biometrics,
-                crate::lock::unlock_biometrics,
-                crate::updater::update_status,
-                crate::updater::check_update,
-                crate::updater::install_update,
-                crate::mcp_setup::mcp_setup,
-                crate::mcp_setup::mcp_install_claude_desktop
-            ]
-        }
-    };
-}
-
-commands! {
+mid_core::commands! {
     read settings::get_settings() -> Settings, "Returns the app settings: language and whether the Yahoo Finance price service is on.";
     app settings::save_settings(settings: Settings) -> Settings, "Saves the app settings.";
     app settings::get_mcp_access() -> McpAccess, "Returns the MCP access settings.";
@@ -247,6 +100,25 @@ commands! {
     read networth::brokerage_performance(range: String) -> Performance, "Market return of the depot and crypto accounts with deposits and withdrawals taken out (time-weighted), next to the chosen benchmark. Percent values are plain numbers, 5.2 means 5.2 %. range is 1m, 3m, 6m, ytd, 1y, 5y or max.";
     read reserve::emergency_fund() -> Reserve, "The emergency fund: money on checking, savings and cash accounts (no depot cash) against a target based on the last 12 full months. The target covers 3 months of average expenses plus up to 2 months for swinging income and up to 1 month for the share of fixed costs. Months are plain numbers, 4.5 means four and a half months. target_cents is null with fewer than 3 months of data.";
     write benchmarks::set_benchmark(key: Option<String>) -> (), "Sets the index the brokerage return is compared with: msci_world, msci_acwi, msci_acwi_imi, sp500 or inflation. null clears it.";
+
+    @extra {
+        refresh_quotes,
+        crate::benchmarks::refresh_benchmark,
+        crate::fints::fints_available,
+        crate::fints::fints_banks,
+        crate::fints::bank_connections,
+        crate::fints::save_bank_connection,
+        crate::fints::delete_bank_connection,
+        crate::fints::bank_sync,
+        crate::fints::bank_sync_tan,
+        crate::fints::bank_sync_poll,
+        crate::fints::bank_sync_cancel,
+        crate::wealthfolio::wealthfolio_info,
+        crate::wealthfolio::save_wealthfolio,
+        crate::wealthfolio::wealthfolio_accounts,
+        crate::wealthfolio::link_wealthfolio,
+        crate::wealthfolio::wealthfolio_sync
+    }
 }
 
 #[tauri::command]

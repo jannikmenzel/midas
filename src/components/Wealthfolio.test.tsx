@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Account, WealthfolioInfo } from "../lib/api";
-import { SyncStatusDock } from "./SyncStatus";
+import { SyncStatusDock, ToastProvider } from "@mid/ui";
+import { type Account, type WealthfolioInfo } from "../lib/api";
 import { runWealthfolioSync, useWealthfolioAutoSync, WealthfolioCard, WealthfolioSource } from "./Wealthfolio";
-import { ToastProvider } from "./ui";
 
 const mock = vi.hoisted(() => ({
   wealthfolioInfo: vi.fn(),

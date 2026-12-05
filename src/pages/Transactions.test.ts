@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Transaction } from "../lib/api";
+import { type Transaction } from "../lib/api";
 
 const calls: { limit?: number; offset?: number }[] = [];
 const TOTAL = 1965;

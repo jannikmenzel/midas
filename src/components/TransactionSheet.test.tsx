@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Transaction } from "../lib/api";
+import { ToastProvider } from "@mid/ui";
+import { type Transaction } from "../lib/api";
 import { AppContext } from "../lib/nav";
-import { ToastProvider } from "./ui";
 import { TransactionSheet } from "./TransactionSheet";
 
 const { store, getTransaction, listTransactions, linkRefunds, unlinkRefund, transferCandidates, linkTransfers, unlinkTransfer, resetTransaction, listContracts, counterparties, saveTransaction } = vi.hoisted(() => ({

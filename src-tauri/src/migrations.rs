@@ -1,11 +1,8 @@
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::error::AppResult;
+use mid_core::Migration;
 
-pub struct Migration {
-    pub sql: &'static str,
-    pub data: Option<fn(&Connection) -> AppResult<()>>,
-}
+use crate::error::AppResult;
 
 fn migrate_0_5_0(conn: &Connection) -> AppResult<()> {
     crate::refunds::link_all(conn)?;
@@ -49,38 +46,17 @@ fn migrate_connections(conn: &Connection) -> AppResult<()> {
 }
 
 pub const ALL: &[Migration] = &[
-    Migration {
-        sql: include_str!("../migrations/0.1.0.sql"),
-        data: None,
-    },
-    Migration {
-        sql: include_str!("../migrations/0.5.0.sql"),
-        data: Some(migrate_0_5_0),
-    },
-    Migration {
-        sql: include_str!("../migrations/0.6.0.sql"),
-        data: None,
-    },
-    Migration {
-        sql: include_str!("../migrations/0.6.0-connections.sql"),
-        data: Some(migrate_connections),
-    },
-    Migration {
-        sql: include_str!("../migrations/0.7.0.sql"),
-        data: None,
-    },
-    Migration {
-        sql: include_str!("../migrations/0.7.1.sql"),
-        data: None,
-    },
-    Migration {
-        sql: include_str!("../migrations/0.8.0.sql"),
-        data: None,
-    },
-    Migration {
-        sql: include_str!("../migrations/0.8.2.sql"),
-        data: None,
-    },
+    Migration::sql(include_str!("../migrations/0.1.0.sql")),
+    Migration::with_data(include_str!("../migrations/0.5.0.sql"), migrate_0_5_0),
+    Migration::sql(include_str!("../migrations/0.6.0.sql")),
+    Migration::with_data(
+        include_str!("../migrations/0.6.0-connections.sql"),
+        migrate_connections,
+    ),
+    Migration::sql(include_str!("../migrations/0.7.0.sql")),
+    Migration::sql(include_str!("../migrations/0.7.1.sql")),
+    Migration::sql(include_str!("../migrations/0.8.0.sql")),
+    Migration::sql(include_str!("../migrations/0.8.2.sql")),
 ];
 
 #[cfg(test)]
@@ -183,5 +159,75 @@ mod tests {
         };
         assert!(onboarded(true));
         assert!(!onboarded(false));
+    }
+
+    #[test]
+    fn migrates_and_seeds_categories() {
+        let conn = crate::db::open_in_memory();
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version as usize, ALL.len());
+        let parents: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM categories WHERE parent_id IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let children: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM categories WHERE parent_id IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(parents >= 20);
+        assert!(children >= 20);
+        let income: Vec<String> = conn
+            .prepare("SELECT id FROM categories WHERE kind = 'income' AND parent_id IS NULL ORDER BY sort")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            income[..4],
+            [
+                "salary",
+                "business-income",
+                "volunteer-income",
+                "investment-income"
+            ]
+        );
+    }
+
+    #[test]
+    fn migration_is_idempotent() {
+        let conn = crate::db::open_in_memory();
+        mid_core::db::migrate(&conn, ALL).unwrap();
+    }
+
+    #[test]
+    fn migration_sets_existing_contract_currency_from_its_account() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        conn.execute_batch(ALL[0].sql).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, kind, currency, created_at)
+             VALUES ('usd', 'USD', 'checking', 'USD', '2026-01-01');
+             INSERT INTO contracts (id, name, account_id, amount_cents, currency, frequency, first_due, created_at, updated_at)
+             VALUES ('contract', 'Example', 'usd', -500, 'EUR', 'monthly', '2026-01-01', '2026-01-01', '2026-01-01');",
+        )
+        .unwrap();
+        conn.execute_batch(ALL[1].sql).unwrap();
+        let currency: String = conn
+            .query_row(
+                "SELECT currency FROM contracts WHERE id = 'contract'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(currency, "USD");
     }
 }

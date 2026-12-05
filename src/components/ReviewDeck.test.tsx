@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ToastProvider } from "./ui";
+import { ToastProvider } from "@mid/ui";
 import { ReviewDeck } from "./ReviewDeck";
-import type { Category, ReviewCard, ReviewDecision } from "../lib/api";
+import { type Category, type ReviewCard, type ReviewDecision } from "../lib/api";
 
 const mock = vi.hoisted(() => ({
   decisions: [] as ReviewDecision[],

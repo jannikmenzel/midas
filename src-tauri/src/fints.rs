@@ -122,7 +122,7 @@ struct Run {
 pub struct Runs(Mutex<HashMap<String, Run>>);
 
 fn state_path(app: &AppHandle, connection_id: &str) -> AppResult<PathBuf> {
-    let dir = crate::sync::data_dir(app)?.join("fints");
+    let dir = app.state::<crate::db::AppState>().dir.join("fints");
     std::fs::create_dir_all(&dir)?;
     Ok(dir.join(format!("{connection_id}.json")))
 }

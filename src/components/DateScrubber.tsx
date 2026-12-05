@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { locale } from "../lib/i18n";
-import { cx } from "./ui";
+import { locale, cx } from "@mid/ui";
 
 const HIDE_MS = 1200;
 

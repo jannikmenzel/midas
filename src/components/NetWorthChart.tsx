@@ -1,8 +1,7 @@
 import { useId, useMemo, useState } from "react";
-import type { Point, ReturnPoint } from "../lib/api";
-import { date, money } from "../lib/format";
+import { date, money, smoothPath, useWidth } from "@mid/ui";
+import { type Point, type ReturnPoint } from "../lib/api";
 import { percent } from "../lib/units";
-import { smoothPath, useWidth } from "./chart";
 
 export type Series = "total" | "depot" | "brokerage";
 

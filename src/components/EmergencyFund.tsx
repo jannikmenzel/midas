@@ -1,10 +1,6 @@
-import type { Reserve } from "../lib/api";
-import { money } from "../lib/format";
-import { useQuery } from "../lib/hooks";
+import { money, useQuery, locale, t, useDataChanged, Card, cx, Skeleton } from "@mid/ui";
+import { type Reserve } from "../lib/api";
 import { queries } from "../lib/queries";
-import { locale, t } from "../lib/i18n";
-import { useDataChanged } from "../lib/nav";
-import { Card, cx, Skeleton } from "./ui";
 
 export type ReserveStatus = "reached" | "partly" | "low";
 

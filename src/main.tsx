@@ -1,12 +1,9 @@
+import "./lib/i18n";
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { ToastProvider, MomentProvider, trackKeyboard } from "@mid/ui";
 import App from "./App";
-import { ToastProvider } from "./components/ui";
-import { MomentProvider } from "./components/ActionMoment";
-import "@fontsource/hedvig-letters-serif/400.css";
-import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./styles.css";
-import { trackKeyboard } from "./lib/keyboard";
 
 trackKeyboard();
 

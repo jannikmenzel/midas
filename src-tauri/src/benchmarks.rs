@@ -271,7 +271,7 @@ mod tests {
         let conn = open_in_memory();
         assert!(set_benchmark(&conn, Some("nope".into())).is_err());
         set_benchmark(&conn, Some("msci_world".into())).unwrap();
-        let state = AppState::new(conn);
+        let state = AppState::new(conn, std::env::temp_dir());
         let fake = Fake {
             calls: RefCell::new(Vec::new()),
         };

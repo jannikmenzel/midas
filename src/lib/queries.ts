@@ -1,10 +1,5 @@
+import { periodRange, type Query } from "@mid/ui";
 import { api, type Range } from "./api";
-import { periodRange } from "./format";
-
-export interface Query<T> {
-  key: string;
-  fn: () => Promise<T>;
-}
 
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 

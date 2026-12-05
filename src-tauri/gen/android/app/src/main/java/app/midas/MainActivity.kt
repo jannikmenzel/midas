@@ -19,7 +19,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
     webView.setBackgroundColor(Color.TRANSPARENT)
-    webView.addJavascriptInterface(Keyboard(webView), "MidasAndroid")
+    webView.addJavascriptInterface(Keyboard(webView), "MidAndroid")
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {

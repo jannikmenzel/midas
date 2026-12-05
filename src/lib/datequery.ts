@@ -1,5 +1,4 @@
-import { date } from "./format";
-import { locale } from "./i18n";
+import { date, locale } from "@mid/ui";
 
 export interface DateQuery {
   from: string;

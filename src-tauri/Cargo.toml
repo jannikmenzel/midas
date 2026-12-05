@@ -19,34 +19,17 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+mid-core = { path = "../../mid/crates/mid-core" }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.43", features = ["bundled", "backup"] }
-uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 csv = "1"
 sha2 = "0.10"
-base64 = "0.22"
-keyring-core = "1"
-thiserror = "1"
 ureq = "2"
 schemars = "1"
-tauri-plugin-opener = "2"
-tauri-plugin-biometric = "2"
 fints-client = "0.1.0"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
-
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-apple-native-keyring-store = { version = "1", features = ["keychain"] }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-windows-native-keyring-store = "1"
-
-[target.'cfg(target_os = "android")'.dependencies]
-android-native-keyring-store = "1"
-
-[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android"))))'.dependencies]
-zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+tauri-plugin-single-instance = "2"

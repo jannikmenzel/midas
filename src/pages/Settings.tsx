@@ -1,23 +1,16 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Plus, Wand2 } from "lucide-react";
-import { api, errorMessage, patchSettings, type Account, type Category, type CategoryInput, type CategoryKind, type ImportLogEntry, type McpAccess, type McpSetup, type Rule, type RuleInput, type Settings } from "../lib/api";
-import { centsToInput, iban, money, parseMoney, relativeTime } from "../lib/format";
-import { useAsync, useQuery } from "../lib/hooks";
-import { IMPORTS_PAGE_SIZE, queries, type Query } from "../lib/queries";
-import { useDesktop } from "../lib/platform";
-import { LANGUAGES, lang, t } from "../lib/i18n";
+import { errorMessage, type McpAccess, type McpSetup, centsToInput, money, parseMoney, relativeTime, useAsync, useQuery, type Query, useDesktop, LANGUAGES, lang, t, dataChanged, notifyUpdateChecked, useDataChanged, DeleteButton, UpdateNotes, useUpdate, SyncCard, ThemePicker, BIOMETRICS, PinFlow, type PinMode, Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "@mid/ui";
+import { iban } from "../lib/iban";
+import { IbanInput } from "../components/IbanInput";
+import { api, patchSettings, type Account, type Category, type CategoryInput, type CategoryKind, type ImportLogEntry, type Rule, type RuleInput, type Settings } from "../lib/api";
+import { IMPORTS_PAGE_SIZE, queries } from "../lib/queries";
 import { ACCOUNT_KINDS, categoryName, categoryOptions, DEFAULT_COLOR } from "../lib/labels";
-import { dataChanged, notifyUpdateChecked, useApp, useDataChanged } from "../lib/nav";
+import { useApp } from "../lib/nav";
 import { AccountSheet, ColorPicker, type AccountTarget } from "../components/AccountSheet";
-import { DeleteButton } from "../components/DeleteButton";
-import { UpdateNotes, useUpdate } from "../components/Update";
 import { BankAutoToggle } from "../components/BankSync";
-import { SyncCard } from "../components/SyncCard";
-import { ThemePicker } from "../components/ThemePicker";
 import { WealthfolioCard } from "../components/Wealthfolio";
-import { BIOMETRICS, PinFlow, type PinMode } from "../components/LockScreen";
-import { Amount, Badge, Button, Card, CategoryDot, Dialog, Empty, ErrorNote, Field, IbanInput, Input, PageHeader, PickSelect, Section, Select, Tabs, Toggle, useToast } from "../components/ui";
 
 type Tab = "general" | "accounts" | "categories" | "rules";
 

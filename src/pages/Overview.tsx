@@ -1,17 +1,12 @@
 import { useState, type CSSProperties } from "react";
 import { ArrowRight, Plus, RefreshCw, Wallet } from "lucide-react";
-import { errorMessage } from "../lib/api";
-import { date, money, pctChange } from "../lib/format";
-import { useQuery } from "../lib/hooks";
+import { errorMessage, date, money, pctChange, useQuery, locale, t, useDataChanged, CashflowChart, type MonthRow, Amount, AnimatedMoney, Button, Card, CategoryBadge, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Skeleton, useToast } from "@mid/ui";
 import { cashflowStart, queries } from "../lib/queries";
-import { locale, t } from "../lib/i18n";
 import { translated } from "../lib/labels";
-import { useApp, useDataChanged } from "../lib/nav";
+import { useApp } from "../lib/nav";
 import { requestAllBankSync } from "../components/BankSync";
 import { syncWealthfolio, wealthfolioReady } from "../components/Wealthfolio";
 import { AccountSheet, type AccountTarget } from "../components/AccountSheet";
-import { CashflowChart, type MonthRow } from "../components/Cashflow";
-import { Amount, AnimatedMoney, Button, Card, CategoryBadge, CategoryDot, cx, Empty, Kpi, PageHeader, Placeholder, Skeleton, useToast } from "../components/ui";
 
 function monthKey(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;

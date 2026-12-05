@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Reserve } from "../lib/api";
+import { type Reserve } from "../lib/api";
 import { months, reserveStatus } from "./EmergencyFund";
 
 const reserve = (liquid_cents: number, target_cents: number | null): Reserve => ({

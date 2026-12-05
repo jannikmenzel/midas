@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, expect, test, vi } from "vitest";
+import { ToastProvider } from "@mid/ui";
 import App from "../App";
-import { ToastProvider } from "../components/ui";
 
 const data: Record<string, unknown> = {};
 const calls = (cmd: string) =>

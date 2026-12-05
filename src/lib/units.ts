@@ -1,5 +1,4 @@
-import { lang, locale } from "./i18n";
-import { isMasked, MASK } from "./privacy";
+import { lang, locale, isMasked, MASK } from "@mid/ui";
 
 export const QTY = 100_000_000;
 export const MICROS = 1_000_000;

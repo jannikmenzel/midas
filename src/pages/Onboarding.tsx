@@ -1,16 +1,14 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, Banknote, Bitcoin, Car, ChartCandlestick, CreditCard, HandCoins, House, PiggyBank, Plus, Wallet, X, type LucideIcon } from "lucide-react";
-import { api, errorMessage, patchSettings, type Account, type AccountKind, type BankHit } from "../lib/api";
-import { iban as formatIban, parseMoney, todayIso } from "../lib/format";
-import { useQuery } from "../lib/hooks";
-import { lang, LANGUAGES, setLang, t, type Lang } from "../lib/i18n";
+import { errorMessage, parseMoney, todayIso, useQuery, lang, LANGUAGES, setLang, t, type Lang, dataChanged, useDataChanged, keepSplashMark, AnimatedMoney, Badge, Button, Card, cx, Field, IconButton, Input, Segmented, ToolButton, useToast } from "@mid/ui";
+import { iban as formatIban } from "../lib/iban";
+import { IbanInput } from "../components/IbanInput";
+import { api, patchSettings, type Account, type AccountKind, type BankHit } from "../lib/api";
 import { ACCOUNT_KINDS, COLORS, valuedByHand } from "../lib/labels";
-import { dataChanged, useApp, useDataChanged } from "../lib/nav";
+import { useApp } from "../lib/nav";
 import { queries } from "../lib/queries";
-import { keepSplashMark } from "../lib/splash";
 import { BankLink, BankSyncHost, blzOf } from "../components/BankSync";
 import { WealthfolioCard } from "../components/Wealthfolio";
-import { AnimatedMoney, Badge, Button, Card, cx, Field, IbanInput, IconButton, Input, Segmented, ToolButton, useToast } from "../components/ui";
 import { AppLockCard, GeneralCard, UpdatesCard, useUpdateSettings } from "./Settings";
 
 type Step = "welcome" | "kinds" | "accounts" | "bank" | "wealthfolio" | "personal" | "done";
