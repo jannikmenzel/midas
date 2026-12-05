@@ -33,3 +33,6 @@ fints-client = "0.1.0"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
+
+[dev-dependencies]
+mid-core = { path = "../../mid/crates/mid-core", features = ["memory-secrets"] }
